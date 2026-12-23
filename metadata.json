@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "Offline habit tracker with stacked folder tabs, smiley markers, named breaks, charts, and local backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,227 @@
+package com.example.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.example.data.DarkSurfaceTone
+import com.example.data.ThemeMode
+
+@Immutable
+data class FolioExtras(
+  val isDark: Boolean,
+  val paperBg: Color,
+  val cardSurface: Color,
+  val gridLine: Color,
+  val hairline: Color,
+  val mutedInk: Color,
+  val heroSurface: Color,
+  val heroInk: Color,
+  val heroMuted: Color,
+  val folderTabs: List<Color>,
+  val accentPrimary: Color,
+  val accentSecondary: Color,
+  val accentWarm: Color,
+  val navPillSurface: Color,
+  val navPillActive: Color,
+  val navPillActiveInk: Color
+)
+
+private val LightExtras = FolioExtras(
+  isDark = false,
+  paperBg = ChalkBg,
+  cardSurface = ChalkCard,
+  gridLine = ChalkGrid,
+  hairline = ChalkBorder,
+  mutedInk = StudioMuted,
+  heroSurface = StudioInk,
+  heroInk = Color(0xFFFAF8F5),
+  heroMuted = Color(0xFFA9A59D),
+  folderTabs = listOf(
+    MarigoldFolder,
+    CobaltFolder,
+    TangerineFolder,
+    LavenderFolder,
+    MintFolder,
+    SlateFolder
+  ),
+  accentPrimary = CobaltAccent,
+  accentSecondary = EmeraldAccent,
+  accentWarm = TangerineFolder,
+  navPillSurface = Color(0xFFFFFFFF),
+  navPillActive = StudioInk,
+  navPillActiveInk = Color(0xFFFFFFFF)
+)
+
+private val SoftNavyExtras = FolioExtras(
+  isDark = true,
+  paperBg = NavyBg,
+  cardSurface = NavyCard,
+  gridLine = NavyGrid,
+  hairline = NavyBorder,
+  mutedInk = DarkMuted,
+  heroSurface = Color(0xFF0F131B),
+  heroInk = DarkInk,
+  heroMuted = Color(0xFF9399A6),
+  folderTabs = listOf(
+    DarkFolderMarigold,
+    DarkFolderCobalt,
+    DarkFolderTangerine,
+    DarkFolderLavender,
+    DarkFolderMint,
+    DarkFolderSlate
+  ),
+  accentPrimary = DarkCobalt,
+  accentSecondary = DarkEmerald,
+  accentWarm = DarkMarigold,
+  navPillSurface = Color(0xFF232B3B),
+  navPillActive = DarkInk,
+  navPillActiveInk = NavyBg
+)
+
+private val CharcoalBlueExtras = FolioExtras(
+  isDark = true,
+  paperBg = CharcoalBlueBg,
+  cardSurface = CharcoalBlueCard,
+  gridLine = CharcoalBlueGrid,
+  hairline = CharcoalBlueBorder,
+  mutedInk = DarkMuted,
+  heroSurface = Color(0xFF13161B),
+  heroInk = DarkInk,
+  heroMuted = Color(0xFF969CA6),
+  folderTabs = listOf(
+    DarkFolderMarigold,
+    DarkFolderCobalt,
+    DarkFolderTangerine,
+    DarkFolderLavender,
+    DarkFolderMint,
+    DarkFolderSlate
+  ),
+  accentPrimary = DarkCobalt,
+  accentSecondary = DarkEmerald,
+  accentWarm = DarkMarigold,
+  navPillSurface = Color(0xFF272D36),
+  navPillActive = DarkInk,
+  navPillActiveInk = CharcoalBlueBg
+)
+
+val LocalFolioExtras = staticCompositionLocalOf { LightExtras }
+
+private val FolioLightScheme = lightColorScheme(
+  primary = StudioInk,
+  onPrimary = Color.White,
+  primaryContainer = CobaltSoft,
+  onPrimaryContainer = StudioInk,
+  secondary = CobaltAccent,
+  onSecondary = Color.White,
+  secondaryContainer = EmeraldSoft,
+  onSecondaryContainer = StudioInk,
+  tertiary = EmeraldAccent,
+  onTertiary = Color.White,
+  background = ChalkBg,
+  onBackground = StudioInk,
+  surface = ChalkCard,
+  onSurface = StudioInk,
+  surfaceVariant = ChalkSurfaceHigh,
+  onSurfaceVariant = StudioMuted,
+  outline = ChalkBorder,
+  outlineVariant = ChalkGrid,
+  error = Color(0xFFD64541),
+  onError = Color.White
+)
+
+private val SoftNavyScheme = darkColorScheme(
+  primary = DarkCobalt,
+  onPrimary = Color(0xFF0A1D3B),
+  primaryContainer = NavySurfaceHigh,
+  onPrimaryContainer = DarkInk,
+  secondary = DarkEmerald,
+  onSecondary = Color(0xFF082417),
+  secondaryContainer = Color(0xFF1D3A2F),
+  onSecondaryContainer = DarkInk,
+  tertiary = DarkMarigold,
+  onTertiary = Color(0xFF2B2002),
+  background = NavyBg,
+  onBackground = DarkInk,
+  surface = NavyCard,
+  onSurface = DarkInk,
+  surfaceVariant = NavySurfaceHigh,
+  onSurfaceVariant = DarkMuted,
+  outline = NavyBorder,
+  outlineVariant = NavyGrid,
+  error = Color(0xFFEB736E),
+  onError = Color(0xFF3A1210)
+)
+
+private val CharcoalBlueScheme = darkColorScheme(
+  primary = DarkCobalt,
+  onPrimary = Color(0xFF0A1D3B),
+  primaryContainer = CharcoalBlueSurfaceHigh,
+  onPrimaryContainer = DarkInk,
+  secondary = DarkEmerald,
+  onSecondary = Color(0xFF082417),
+  secondaryContainer = Color(0xFF1E372D),
+  onSecondaryContainer = DarkInk,
+  tertiary = DarkMarigold,
+  onTertiary = Color(0xFF2B2002),
+  background = CharcoalBlueBg,
+  onBackground = DarkInk,
+  surface = CharcoalBlueCard,
+  onSurface = DarkInk,
+  surfaceVariant = CharcoalBlueSurfaceHigh,
+  onSurfaceVariant = DarkMuted,
+  outline = CharcoalBlueBorder,
+  outlineVariant = CharcoalBlueGrid,
+  error = Color(0xFFEB736E),
+  onError = Color(0xFF3A1210)
+)
+
+val FolioShapes = Shapes(
+  small = RoundedCornerShape(12.dp),
+  medium = RoundedCornerShape(18.dp),
+  large = RoundedCornerShape(24.dp),
+  extraLarge = RoundedCornerShape(30.dp)
+)
+
+@Composable
+fun FolioTheme(
+  themeMode: ThemeMode = ThemeMode.LIGHT,
+  darkSurfaceTone: DarkSurfaceTone = DarkSurfaceTone.SOFT_NAVY,
+  content: @Composable () -> Unit
+) {
+  val useDark = when (themeMode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+  }
+  val scheme = when {
+    !useDark -> FolioLightScheme
+    darkSurfaceTone == DarkSurfaceTone.SOFT_NAVY -> SoftNavyScheme
+    else -> CharcoalBlueScheme
+  }
+  val extras = when {
+    !useDark -> LightExtras
+    darkSurfaceTone == DarkSurfaceTone.SOFT_NAVY -> SoftNavyExtras
+    else -> CharcoalBlueExtras
+  }
+
+  CompositionLocalProvider(LocalFolioExtras provides extras) {
+    MaterialTheme(
+      colorScheme = scheme,
+      typography = FolioTypography,
+      shapes = FolioShapes,
+      content = content
+    )
+  }
+}
+
+val MaterialTheme.folioExtras: FolioExtras
+  @Composable get() = LocalFolioExtras.current
