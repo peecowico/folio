@@ -53,6 +53,33 @@ enum class ChartRange(val label: String) {
   MONTH("Month")
 }
 
+enum class WeeklyGoalType(val label: String) {
+  DAYS("Days / week"),
+  AMOUNT_TIME("Time / count")
+}
+
+enum class PeriodFlow(val label: String, val level: Int) {
+  NONE("None", 0),
+  LIGHT("Light", 1),
+  MEDIUM("Medium", 2),
+  HEAVY("Heavy", 3)
+}
+
+enum class PeriodCramps(val label: String) {
+  NONE("None"),
+  MILD("Mild"),
+  MODERATE("Moderate"),
+  SEVERE("Severe")
+}
+
+enum class PeriodMood(val label: String) {
+  CALM("Calm"),
+  HAPPY("Happy"),
+  LOW("Low"),
+  IRRITABLE("Irritable"),
+  TIRED("Tired")
+}
+
 object FolioColorDefaults {
   // Vibrant yet tasteful non-neon marker palette (used ONLY for markers)
   const val ABOVE_GOAL_GREEN: Long = 0xFF2E7D52
@@ -103,6 +130,7 @@ object FolioColorDefaults {
     "edit_note",
     "self_improvement",
     "directions_run",
+    "directions_walk",
     "music_note",
     "brush",
     "local_cafe",

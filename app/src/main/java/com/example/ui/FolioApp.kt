@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -44,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,9 +55,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.FolioDate
 import com.example.data.SectionTemplate
@@ -73,11 +75,15 @@ import com.example.ui.components.PaperBackground
 import com.example.ui.components.RestoreConfirmDialog
 import com.example.ui.screens.BreakEditorDialog
 import com.example.ui.screens.ChartsScreen
+import com.example.ui.screens.DailyWrapUpScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MonthViewScreen
+import com.example.ui.screens.PeriodTrackerScreen
+import com.example.ui.screens.QuickFlowDialog
 import com.example.ui.screens.ReorderSectionsDialog
 import com.example.ui.screens.SectionEditorDialog
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StudyModeScreen
 import com.example.ui.screens.YearViewScreen
 import com.example.ui.theme.FolioTheme
 import com.example.ui.theme.folioExtras
@@ -101,22 +107,34 @@ enum class FolioTab(
 fun FolioApp(viewModel: FolioViewModel) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
 
   var currentTab by remember { mutableStateOf(FolioTab.HOME) }
   var monthViewSectionId by remember { mutableStateOf<Long?>(null) }
+  var studyModeSectionId by remember { mutableStateOf<Long?>(null) }
+  var showPeriodTracker by remember { mutableStateOf(false) }
 
   var showSectionEditor by remember { mutableStateOf(false) }
   var editingSection by remember { mutableStateOf<SectionAggregate?>(null) }
   var editorTemplate by remember { mutableStateOf<SectionTemplate?>(null) }
 
   var showReorderDialog by remember { mutableStateOf(false) }
-
   var showBreakEditor by remember { mutableStateOf(false) }
   var editingBreak by remember { mutableStateOf<BreakWithTargets?>(null) }
 
-  // Backup SAF launchers (zero storage permission needed)
+  // Auto-sync Health Connect steps & sleep when app resumes (if user enabled & granted)
+  DisposableEffect(lifecycleOwner, uiState.prefs.healthConnectAutoSync) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME && uiState.prefs.healthConnectAutoSync) {
+        viewModel.syncHealthConnect(context, silentIfUnavailable = true)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   val exportLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.CreateDocument("application/json")
   ) { uri ->
@@ -169,6 +187,34 @@ fun FolioApp(viewModel: FolioViewModel) {
     viewModel.clearStatusMessage()
   }
 
+  val confirmDeleteSection: (SectionAggregate, (() -> Unit)?) -> Unit = { agg, onAfter ->
+    viewModel.showBubbleConfirm(
+      title = "Delete ${agg.section.name}?",
+      message = "This removes its section, custom markers, and history from this phone.",
+      confirmLabel = "Delete"
+    ) {
+      viewModel.deleteSection(agg.section.id) {
+        onAfter?.invoke()
+      }
+    }
+  }
+
+  val confirmDeleteCategory: (String) -> Unit = { category ->
+    val fallback = if (category.equals("Life", ignoreCase = true)) "General" else "Life"
+    viewModel.showBubbleConfirm(
+      title = "Delete category \"$category\"?",
+      message = "Sections in this category will move to \"$fallback\". No habit history will be lost.",
+      confirmLabel = "Delete"
+    ) {
+      viewModel.deleteCategory(category)
+    }
+  }
+
+  val inSubScreen = monthViewSectionId != null ||
+    studyModeSectionId != null ||
+    showPeriodTracker ||
+    uiState.dailyWrapUpVisible
+
   FolioTheme(
     themeMode = uiState.prefs.themeMode,
     darkSurfaceTone = uiState.prefs.darkSurfaceTone
@@ -180,7 +226,7 @@ fun FolioApp(viewModel: FolioViewModel) {
 
       PaperBackground {
         Row(modifier = Modifier.fillMaxSize()) {
-          if (useRail && monthViewSectionId == null) {
+          if (useRail && !inSubScreen) {
             NavigationRail(
               containerColor = extras.navPillSurface,
               modifier = Modifier
@@ -211,7 +257,7 @@ fun FolioApp(viewModel: FolioViewModel) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
-              if (!useRail && monthViewSectionId == null) {
+              if (!useRail && !inSubScreen) {
                 FolioBottomBar(
                   currentTab = currentTab,
                   onSelectTab = { currentTab = it }
@@ -224,102 +270,168 @@ fun FolioApp(viewModel: FolioViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding)
             ) {
+              val studyAgg = studyModeSectionId?.let { id ->
+                uiState.sections.find { it.section.id == id }
+              }
               val monthAggregate = monthViewSectionId?.let { id ->
                 uiState.sections.find { it.section.id == id }
               }
 
-              if (monthAggregate != null) {
-                MonthViewScreen(
-                  aggregate = monthAggregate,
-                  todayEpochDay = uiState.todayEpochDay,
-                  breakColorArgb = uiState.prefs.breakColorArgb,
-                  onBack = { monthViewSectionId = null },
-                  onDayClick = { day -> viewModel.openDayMarkDialog(monthAggregate.section.id, day) },
-                  onEdit = {
-                    editingSection = monthAggregate
-                    editorTemplate = null
-                    showSectionEditor = true
-                  },
-                  onDelete = {
-                    viewModel.showBubbleConfirm(
-                      title = "Delete ${monthAggregate.section.name}?",
-                      message = "This removes its folder tab, custom markers, and history from this phone.",
-                      confirmLabel = "Delete"
-                    ) {
-                      viewModel.deleteSection(monthAggregate.section.id) {
+              when {
+                uiState.dailyWrapUpVisible -> {
+                  DailyWrapUpScreen(
+                    uiState = uiState,
+                    onDone = viewModel::dismissDailyWrapUp
+                  )
+                }
+
+                studyAgg != null -> {
+                  val prevMins = studyAgg.studyMinutesOnDay(uiState.todayEpochDay)
+                  val prevCount = uiState.studySessions.count {
+                    it.sectionId == studyAgg.section.id && it.epochDay == uiState.todayEpochDay
+                  }
+                  StudyModeScreen(
+                    aggregate = studyAgg,
+                    todayEpochDay = uiState.todayEpochDay,
+                    previousMinutesToday = prevMins,
+                    previousSessionsToday = prevCount,
+                    allowedPackages = uiState.prefs.studyAllowedApps,
+                    onUpdateAllowedPackages = viewModel::setStudyAllowedApps,
+                    onSaveSession = { mins, start, end, breaks, openWrapUp ->
+                      viewModel.completeStudySession(
+                        sectionId = studyAgg.section.id,
+                        durationMinutes = mins,
+                        startedAtMillis = start,
+                        endedAtMillis = end,
+                        breaksTaken = breaks,
+                        openWrapUp = openWrapUp,
+                        onDone = { studyModeSectionId = null }
+                      )
+                    },
+                    onShowMinWarning = viewModel::showBubbleWarning,
+                    onBack = { studyModeSectionId = null }
+                  )
+                }
+
+                showPeriodTracker -> {
+                  PeriodTrackerScreen(
+                    todayEpochDay = uiState.todayEpochDay,
+                    logs = uiState.periodLogs,
+                    prediction = uiState.periodPrediction,
+                    onSaveLog = viewModel::savePeriodLog,
+                    onDeleteLog = { day ->
+                      viewModel.showBubbleConfirm(
+                        title = "Delete period log?",
+                        message = "Remove the log saved for ${FolioDate.formatShortDay(day)}?",
+                        confirmLabel = "Delete"
+                      ) {
+                        viewModel.deletePeriodLog(day)
+                      }
+                    },
+                    onBack = { showPeriodTracker = false }
+                  )
+                }
+
+                monthAggregate != null -> {
+                  MonthViewScreen(
+                    aggregate = monthAggregate,
+                    todayEpochDay = uiState.todayEpochDay,
+                    breakColorArgb = uiState.prefs.breakColorArgb,
+                    onBack = { monthViewSectionId = null },
+                    onDayClick = { day -> viewModel.openDayMarkDialog(monthAggregate.section.id, day) },
+                    onEdit = {
+                      editingSection = monthAggregate
+                      editorTemplate = null
+                      showSectionEditor = true
+                    },
+                    onDelete = {
+                      confirmDeleteSection(monthAggregate) {
                         monthViewSectionId = null
                       }
                     }
-                  }
-                )
-              } else {
-                Crossfade(targetState = currentTab, label = "folio_tab_switch") { tab ->
-                  when (tab) {
-                    FolioTab.HOME -> HomeScreen(
-                      uiState = uiState,
-                      onSelectCategory = viewModel::selectCategory,
-                      onSelectSection = viewModel::selectSection,
-                      onOpenDayMark = viewModel::openDayMarkDialog,
-                      onOpenMonthView = { monthViewSectionId = it },
-                      onEditSection = { id ->
-                        editingSection = uiState.sections.find { it.section.id == id }
-                        editorTemplate = null
-                        showSectionEditor = true
-                      },
-                      onAddCustomSection = {
-                        editingSection = null
-                        editorTemplate = null
-                        showSectionEditor = true
-                      },
-                      onStartFromTemplate = { template ->
-                        editingSection = null
-                        editorTemplate = template
-                        showSectionEditor = true
-                      },
-                      onOpenReorder = { showReorderDialog = true }
-                    )
+                  )
+                }
 
-                    FolioTab.YEAR -> YearViewScreen(
-                      uiState = uiState,
-                      onSelectSection = viewModel::selectSection
-                    )
+                else -> {
+                  Crossfade(targetState = currentTab, label = "folio_tab_switch") { tab ->
+                    when (tab) {
+                      FolioTab.HOME -> HomeScreen(
+                        uiState = uiState,
+                        onSelectCategory = viewModel::selectCategory,
+                        onDeleteCategory = confirmDeleteCategory,
+                        onSelectSection = viewModel::selectSection,
+                        onDeleteSection = { agg -> confirmDeleteSection(agg, null) },
+                        onOpenDayMark = viewModel::openDayMarkDialog,
+                        onOpenMonthView = { monthViewSectionId = it },
+                        onEditSection = { id ->
+                          editingSection = uiState.sections.find { it.section.id == id }
+                          editorTemplate = null
+                          showSectionEditor = true
+                        },
+                        onAddCustomSection = {
+                          editingSection = null
+                          editorTemplate = null
+                          showSectionEditor = true
+                        },
+                        onStartFromTemplate = { template ->
+                          editingSection = null
+                          editorTemplate = template
+                          showSectionEditor = true
+                        },
+                        onOpenReorder = { showReorderDialog = true },
+                        onStartQuickFlow = viewModel::startQuickFlow,
+                        onOpenDailyWrapUp = viewModel::openDailyWrapUp,
+                        onOpenStudyMode = { id -> studyModeSectionId = id },
+                        onOpenPeriodTracker = { showPeriodTracker = true }
+                      )
 
-                    FolioTab.CHARTS -> ChartsScreen(
-                      uiState = uiState,
-                      onSelectSection = viewModel::selectSection
-                    )
+                      FolioTab.YEAR -> YearViewScreen(
+                        uiState = uiState,
+                        onSelectSection = viewModel::selectSection,
+                        onOpenDayMark = viewModel::openDayMarkDialog
+                      )
 
-                    FolioTab.SETTINGS -> SettingsScreen(
-                      uiState = uiState,
-                      onSaveUsername = viewModel::updateUsername,
-                      onThemeModeChange = viewModel::setThemeMode,
-                      onDarkToneChange = viewModel::setDarkSurfaceTone,
-                      onBreakColorChange = viewModel::setBreakColor,
-                      onAddBreak = {
-                        editingBreak = null
-                        showBreakEditor = true
-                      },
-                      onEditBreak = { b ->
-                        editingBreak = b
-                        showBreakEditor = true
-                      },
-                      onDeleteBreak = { id ->
-                        viewModel.showBubbleConfirm(
-                          title = "Delete this break?",
-                          message = "Days in this break will return to your normal schedule.",
-                          confirmLabel = "Delete"
-                        ) {
-                          viewModel.deleteBreak(id)
+                      FolioTab.CHARTS -> ChartsScreen(
+                        uiState = uiState,
+                        onSelectSection = viewModel::selectSection
+                      )
+
+                      FolioTab.SETTINGS -> SettingsScreen(
+                        uiState = uiState,
+                        onSaveUsername = viewModel::updateUsername,
+                        onThemeModeChange = viewModel::setThemeMode,
+                        onDarkToneChange = viewModel::setDarkSurfaceTone,
+                        onBreakColorChange = viewModel::setBreakColor,
+                        onPeriodTrackerToggle = viewModel::setPeriodTrackerEnabled,
+                        onOpenPeriodTracker = { showPeriodTracker = true },
+                        onHealthAutoSyncToggle = viewModel::setHealthConnectAutoSync,
+                        onSyncHealthNow = { viewModel.syncHealthConnect(context) },
+                        onAddBreak = {
+                          editingBreak = null
+                          showBreakEditor = true
+                        },
+                        onEditBreak = { b ->
+                          editingBreak = b
+                          showBreakEditor = true
+                        },
+                        onDeleteBreak = { id ->
+                          viewModel.showBubbleConfirm(
+                            title = "Delete this break?",
+                            message = "Days in this break will return to your normal schedule.",
+                            confirmLabel = "Delete"
+                          ) {
+                            viewModel.deleteBreak(id)
+                          }
+                        },
+                        onExportBackup = {
+                          val stamp = FolioDate.fromEpochDay(FolioDate.today()).formatIso()
+                          exportLauncher.launch("folio-backup-$stamp.json")
+                        },
+                        onImportBackup = {
+                          importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         }
-                      },
-                      onExportBackup = {
-                        val stamp = FolioDate.fromEpochDay(FolioDate.today()).formatIso()
-                        exportLauncher.launch("folio-backup-$stamp.json")
-                      },
-                      onImportBackup = {
-                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                      }
-                    )
+                      )
+                    }
                   }
                 }
               }
@@ -329,9 +441,23 @@ fun FolioApp(viewModel: FolioViewModel) {
       }
     }
 
-    // First-launch friendly bubble mascot intro + username prompt
+    // First-launch bubble mascot intro + username prompt
     if (uiState.isLoaded && !uiState.prefs.hasSeenMascotIntro) {
       FirstLaunchIntroDialog(onComplete = viewModel::completeOnboarding)
+    }
+
+    // Quick-flow dialog
+    if (uiState.isQuickFlowActive) {
+      QuickFlowDialog(
+        allSections = uiState.sections,
+        unmarkedSections = uiState.unmarkedTodaySections,
+        onMark = { secId, markerId ->
+          viewModel.markDay(secId, uiState.todayEpochDay, markerId, null)
+        },
+        onExit = { openWrapUp ->
+          viewModel.exitQuickFlow(openWrapUp)
+        }
+      )
     }
 
     // Day marking menu
@@ -353,13 +479,16 @@ fun FolioApp(viewModel: FolioViewModel) {
       }
     }
 
-    // Missed yesterday mini dialog with gentle bubble wobble (only when no other modal active)
+    // Missed yesterday mini dialog with gentle bubble wobble
     val shouldShowMissed = uiState.isLoaded &&
       uiState.prefs.hasSeenMascotIntro &&
       uiState.missedQueue.isNotEmpty() &&
       uiState.dayMarkRequest == null &&
       uiState.celebration == null &&
       uiState.bubbleAlert == null &&
+      !uiState.isQuickFlowActive &&
+      !uiState.dailyWrapUpVisible &&
+      studyModeSectionId == null &&
       !showSectionEditor &&
       !showBreakEditor &&
       !showReorderDialog &&
@@ -385,10 +514,11 @@ fun FolioApp(viewModel: FolioViewModel) {
       )
     }
 
-    // Section Add / Edit sheet
+    // Section Add / Edit sheet with visible delete icon
     if (showSectionEditor) {
+      val currentEditing = editingSection
       SectionEditorDialog(
-        existing = editingSection,
+        existing = currentEditing,
         template = editorTemplate,
         onDismiss = {
           showSectionEditor = false
@@ -401,13 +531,22 @@ fun FolioApp(viewModel: FolioViewModel) {
           editingSection = null
           editorTemplate = null
         },
+        onDelete = if (currentEditing != null) {
+          {
+            confirmDeleteSection(currentEditing) {
+              showSectionEditor = false
+              editingSection = null
+              editorTemplate = null
+              monthViewSectionId = null
+            }
+          }
+        } else null,
         onValidationError = { title, message ->
           viewModel.showBubbleWarning(title, message)
         }
       )
     }
 
-    // Reorder Sections dialog
     if (showReorderDialog) {
       ReorderSectionsDialog(
         sections = uiState.sections,
@@ -419,7 +558,6 @@ fun FolioApp(viewModel: FolioViewModel) {
       )
     }
 
-    // Break Add / Edit dialog
     if (showBreakEditor) {
       BreakEditorDialog(
         existing = editingBreak,
@@ -440,7 +578,6 @@ fun FolioApp(viewModel: FolioViewModel) {
       )
     }
 
-    // Milestone confetti & badge dialog
     uiState.celebration?.let { cel ->
       MilestoneCelebrationDialog(
         celebration = cel,
@@ -448,7 +585,6 @@ fun FolioApp(viewModel: FolioViewModel) {
       )
     }
 
-    // Bubble mascot warning / mistake / delete confirmation
     uiState.bubbleAlert?.let { alert ->
       BubbleAlertDialog(
         alert = alert,
@@ -456,7 +592,6 @@ fun FolioApp(viewModel: FolioViewModel) {
       )
     }
 
-    // Restore confirmation
     uiState.pendingRestore?.let { payload ->
       RestoreConfirmDialog(
         payload = payload,
@@ -467,10 +602,6 @@ fun FolioApp(viewModel: FolioViewModel) {
   }
 }
 
-/**
- * Modern floating capsule pill bottom navigation bar with solid active indicator
- * (no pink dots, respects system navigation bar insets).
- */
 @Composable
 private fun FolioBottomBar(
   currentTab: FolioTab,

@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface FolioDao {
 
-  // Reactive streams
   @Query("SELECT * FROM habit_sections ORDER BY sortOrder ASC, id ASC")
   fun observeSections(): Flow<List<HabitSectionEntity>>
 
@@ -30,7 +29,13 @@ interface FolioDao {
   @Query("SELECT * FROM milestone_badges ORDER BY milestoneDays ASC")
   fun observeAllBadges(): Flow<List<MilestoneBadgeEntity>>
 
-  // One-shot snapshots for backup/restore and widget readers
+  @Query("SELECT * FROM study_sessions ORDER BY startedAtMillis DESC")
+  fun observeAllStudySessions(): Flow<List<StudySessionEntity>>
+
+  @Query("SELECT * FROM period_logs ORDER BY epochDay DESC")
+  fun observePeriodLogs(): Flow<List<PeriodLogEntity>>
+
+  // Snapshots for backup/restore and widget readers
   @Query("SELECT * FROM habit_sections ORDER BY sortOrder ASC, id ASC")
   suspend fun getSectionsSnapshot(): List<HabitSectionEntity>
 
@@ -49,6 +54,12 @@ interface FolioDao {
   @Query("SELECT * FROM milestone_badges ORDER BY milestoneDays ASC")
   suspend fun getBadgesSnapshot(): List<MilestoneBadgeEntity>
 
+  @Query("SELECT * FROM study_sessions ORDER BY startedAtMillis DESC")
+  suspend fun getStudySessionsSnapshot(): List<StudySessionEntity>
+
+  @Query("SELECT * FROM period_logs ORDER BY epochDay DESC")
+  suspend fun getPeriodLogsSnapshot(): List<PeriodLogEntity>
+
   @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM habit_sections")
   suspend fun getMaxSortOrder(): Int
 
@@ -61,6 +72,9 @@ interface FolioDao {
 
   @Query("DELETE FROM habit_sections WHERE id = :sectionId")
   suspend fun deleteSectionById(sectionId: Long)
+
+  @Query("UPDATE habit_sections SET category = :newCategory WHERE LOWER(category) = LOWER(:oldCategory)")
+  suspend fun renameCategory(oldCategory: String, newCategory: String)
 
   @Query("UPDATE habit_sections SET sortOrder = :sortOrder WHERE id = :sectionId")
   suspend fun updateSectionOrder(sectionId: Long, sortOrder: Int)
@@ -97,6 +111,23 @@ interface FolioDao {
 
   @Query("UPDATE habit_logs SET markerId = :newMarkerId WHERE markerId = :oldMarkerId")
   suspend fun reassignLogsMarker(oldMarkerId: Long, newMarkerId: Long)
+
+  // Study sessions
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertStudySession(session: StudySessionEntity): Long
+
+  @Query("SELECT COALESCE(SUM(durationMinutes), 0) FROM study_sessions WHERE sectionId = :sectionId AND epochDay = :epochDay")
+  suspend fun getStudyMinutesForDay(sectionId: Long, epochDay: Long): Int
+
+  @Query("SELECT COUNT(*) FROM study_sessions WHERE sectionId = :sectionId AND epochDay = :epochDay")
+  suspend fun getStudySessionCountForDay(sectionId: Long, epochDay: Long): Int
+
+  // Period logs
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertPeriodLog(log: PeriodLogEntity)
+
+  @Query("DELETE FROM period_logs WHERE epochDay = :epochDay")
+  suspend fun deletePeriodLog(epochDay: Long)
 
   // Breaks
   @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -137,6 +168,12 @@ interface FolioDao {
   suspend fun insertBadge(badge: MilestoneBadgeEntity)
 
   // Backup / Restore atomic replace
+  @Query("DELETE FROM study_sessions")
+  suspend fun clearStudySessions()
+
+  @Query("DELETE FROM period_logs")
+  suspend fun clearPeriodLogs()
+
   @Query("DELETE FROM milestone_badges")
   suspend fun clearBadges()
 
@@ -167,6 +204,12 @@ interface FolioDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertBadgesRaw(items: List<MilestoneBadgeEntity>)
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertStudySessionsRaw(items: List<StudySessionEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertPeriodLogsRaw(items: List<PeriodLogEntity>)
+
   @Transaction
   suspend fun replaceAllData(
     sections: List<HabitSectionEntity>,
@@ -174,8 +217,12 @@ interface FolioDao {
     logs: List<HabitLogEntity>,
     breaks: List<BreakPeriodEntity>,
     breakRefs: List<BreakSectionCrossRef>,
-    badges: List<MilestoneBadgeEntity>
+    badges: List<MilestoneBadgeEntity>,
+    studySessions: List<StudySessionEntity>,
+    periodLogs: List<PeriodLogEntity>
   ) {
+    clearStudySessions()
+    clearPeriodLogs()
     clearBadges()
     clearLogs()
     clearBreakCrossRefs()
@@ -188,5 +235,7 @@ interface FolioDao {
     if (breaks.isNotEmpty()) insertBreaksRaw(breaks)
     if (breakRefs.isNotEmpty()) insertBreakCrossRefs(breakRefs)
     if (badges.isNotEmpty()) insertBadgesRaw(badges)
+    if (studySessions.isNotEmpty()) insertStudySessionsRaw(studySessions)
+    if (periodLogs.isNotEmpty()) insertPeriodLogsRaw(periodLogs)
   }
 }

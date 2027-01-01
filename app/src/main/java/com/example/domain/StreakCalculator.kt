@@ -8,6 +8,7 @@ import com.example.data.HabitMarkerEntity
 import com.example.data.HabitSectionEntity
 import com.example.data.ScheduleType
 import com.example.data.StreakEffect
+import com.example.data.WeeklyGoalType
 
 data class BreakWithTargets(
   val period: BreakPeriodEntity,
@@ -25,7 +26,8 @@ data class SectionAggregate(
   val markers: List<HabitMarkerEntity>,
   val logsByDay: Map<Long, HabitLogEntity>,
   val breaks: List<BreakWithTargets>,
-  val unlockedMilestones: Set<Int>
+  val unlockedMilestones: Set<Int>,
+  val studyMinutesByDay: Map<Long, Int> = emptyMap()
 ) {
   val markersById: Map<Long, HabitMarkerEntity> = markers.associateBy { it.id }
 
@@ -37,6 +39,34 @@ data class SectionAggregate(
 
   fun isBreakDay(epochDay: Long): Boolean =
     breaks.any { it.appliesTo(section.id) && it.coversDay(epochDay) }
+
+  fun studyMinutesOnDay(epochDay: Long): Int = studyMinutesByDay[epochDay] ?: 0
+}
+
+data class WeeklyGoalProgress(
+  val sectionId: Long,
+  val sectionName: String,
+  val iconKey: String,
+  val goalType: WeeklyGoalType,
+  val currentValue: Double,
+  val targetValue: Double,
+  val unitLabel: String,
+  val fraction: Float,
+  val isMet: Boolean
+)
+
+data class ColorSplitSummary(
+  val deepGreenDays: Int,
+  val greenDays: Int,
+  val yellowDays: Int,
+  val redDays: Int,
+  val restDays: Int,
+  val breakDays: Int,
+  val totalLoggedOrBreak: Int
+) {
+  val greenTotal: Int get() = deepGreenDays + greenDays
+  fun pct(count: Int): Int =
+    if (totalLoggedOrBreak == 0) 0 else ((count * 100f) / totalLoggedOrBreak).toInt()
 }
 
 /**
@@ -452,5 +482,148 @@ object StreakCalculator {
       )
     }
     return result
+  }
+
+  fun isTodayMarked(aggregate: SectionAggregate, todayEpochDay: Long): Boolean =
+    aggregate.logsByDay.containsKey(todayEpochDay)
+
+  fun computeWeeklyGoalProgress(
+    aggregate: SectionAggregate,
+    todayEpochDay: Long
+  ): WeeklyGoalProgress {
+    val section = aggregate.section
+    val weekStart = FolioDate.weekStartMonday(todayEpochDay)
+    val weekEnd = weekStart + 6L
+    val goalType = section.weeklyGoalTypeEnum
+    val target = section.weeklyGoalTarget.coerceAtLeast(0.5)
+
+    var current = 0.0
+    var unitLabel = ""
+
+    if (goalType == WeeklyGoalType.DAYS) {
+      unitLabel = if (target == 1.0) "day" else "days"
+      for (d in weekStart..weekEnd) {
+        val m = aggregate.markerForDay(d)
+        if (m?.streakEffectEnum == StreakEffect.COUNT_DONE) {
+          current += 1.0
+        }
+      }
+    } else {
+      unitLabel = section.unitLabel.ifBlank { if (section.isStudySection) "hrs" else "units" }
+      for (d in weekStart..weekEnd) {
+        val log = aggregate.logsByDay[d]
+        val studyMins = aggregate.studyMinutesOnDay(d)
+        if (section.isStudySection && studyMins > 0) {
+          current += if (unitLabel.equals("min", ignoreCase = true)) {
+            studyMins.toDouble()
+          } else {
+            studyMins / 60.0
+          }
+        } else if (log?.numericValue != null) {
+          current += log.numericValue
+        } else if (aggregate.markerForDay(d)?.streakEffectEnum == StreakEffect.COUNT_DONE) {
+          current += section.dailyTarget
+        }
+      }
+    }
+
+    val fraction = (current / target).toFloat().coerceIn(0f, 1f)
+    return WeeklyGoalProgress(
+      sectionId = section.id,
+      sectionName = section.name,
+      iconKey = section.iconKey,
+      goalType = goalType,
+      currentValue = current,
+      targetValue = target,
+      unitLabel = unitLabel,
+      fraction = fraction,
+      isMet = current >= target
+    )
+  }
+
+  /**
+   * Matches a study total (in minutes) against the section's daily target (in hours or min)
+   * and aboveGoalExtraHours:
+   *  - under target -> LITTLE (yellow)
+   *  - at/over target -> DONE (green)
+   *  - at/over target + aboveGoalExtraHours -> ABOVE_GOAL (deep green)
+   */
+  fun matchStudyMarker(
+    section: HabitSectionEntity,
+    markers: List<HabitMarkerEntity>,
+    totalMinutesToday: Int
+  ): HabitMarkerEntity? {
+    val isMin = section.unitLabel.equals("min", ignoreCase = true)
+    val targetMinutes = if (isMin) {
+      section.dailyTarget
+    } else {
+      section.dailyTarget * 60.0
+    }
+    val extraMinutes = section.aboveGoalExtraHours.coerceAtLeast(0.0) * 60.0
+    val deepGreenMinutes = targetMinutes + extraMinutes
+
+    val role = when {
+      totalMinutesToday <= 0 -> BuiltInRole.MISSED
+      totalMinutesToday >= deepGreenMinutes -> BuiltInRole.ABOVE_GOAL
+      totalMinutesToday >= targetMinutes -> BuiltInRole.DONE
+      else -> BuiltInRole.LITTLE
+    }
+    return markers.firstOrNull { it.roleEnum == role }
+      ?: markers.firstOrNull {
+        if (role == BuiltInRole.ABOVE_GOAL || role == BuiltInRole.DONE) {
+          it.streakEffectEnum == StreakEffect.COUNT_DONE
+        } else {
+          it.streakEffectEnum == StreakEffect.BREAK_STREAK
+        }
+      }
+      ?: markers.firstOrNull()
+  }
+
+  fun computeColorSplit(
+    aggregate: SectionAggregate,
+    startEpochDay: Long,
+    endEpochDay: Long,
+    todayEpochDay: Long
+  ): ColorSplitSummary {
+    var deepGreen = 0
+    var green = 0
+    var yellow = 0
+    var red = 0
+    var rest = 0
+    var breakCount = 0
+
+    var d = startEpochDay
+    val effectiveEnd = minOf(endEpochDay, todayEpochDay)
+    while (d <= effectiveEnd) {
+      val marker = aggregate.markerForDay(d)
+      if (marker != null) {
+        when (marker.roleEnum) {
+          BuiltInRole.ABOVE_GOAL -> deepGreen += 1
+          BuiltInRole.DONE -> green += 1
+          BuiltInRole.LITTLE -> yellow += 1
+          BuiltInRole.MISSED -> red += 1
+          BuiltInRole.REST -> rest += 1
+          BuiltInRole.CUSTOM -> when (marker.streakEffectEnum) {
+            StreakEffect.COUNT_DONE -> green += 1
+            StreakEffect.PRESERVE_REST -> rest += 1
+            StreakEffect.BREAK_STREAK -> red += 1
+          }
+        }
+      } else if (aggregate.isBreakDay(d)) {
+        breakCount += 1
+      }
+      d += 1
+    }
+
+    val total = deepGreen + green + yellow + red + rest + breakCount
+    return ColorSplitSummary(
+      deepGreenDays = deepGreen,
+      greenDays = green,
+      yellowDays = yellow,
+      redDays = red,
+      restDays = rest,
+      breakDays = breakCount,
+      totalLoggedOrBreak = total
+    )
   }
 }

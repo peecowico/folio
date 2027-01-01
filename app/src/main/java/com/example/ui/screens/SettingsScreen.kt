@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +35,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -36,8 +49,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,14 +61,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.data.DarkSurfaceTone
 import com.example.data.FolioColorDefaults
 import com.example.data.FolioDate
 import com.example.data.ThemeMode
 import com.example.domain.BreakWithTargets
+import com.example.health.HealthAvailability
+import com.example.health.HealthConnectManager
 import com.example.ui.FolioUiState
 import com.example.ui.components.ColorPickerDialog
 import com.example.ui.components.RetroDisplayHeading
@@ -67,6 +86,10 @@ fun SettingsScreen(
   onThemeModeChange: (ThemeMode) -> Unit,
   onDarkToneChange: (DarkSurfaceTone) -> Unit,
   onBreakColorChange: (Long) -> Unit,
+  onPeriodTrackerToggle: (Boolean) -> Unit,
+  onOpenPeriodTracker: () -> Unit,
+  onHealthAutoSyncToggle: (Boolean) -> Unit,
+  onSyncHealthNow: () -> Unit,
   onAddBreak: () -> Unit,
   onEditBreak: (BreakWithTargets) -> Unit,
   onDeleteBreak: (Long) -> Unit,
@@ -74,9 +97,40 @@ fun SettingsScreen(
   onImportBackup: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val context = LocalContext.current
   val extras = MaterialTheme.folioExtras
   var usernameInput by remember(uiState.prefs.username) { mutableStateOf(uiState.prefs.username) }
   var showBreakColorPicker by remember { mutableStateOf(false) }
+
+  var hcGranted by remember { mutableStateOf(false) }
+  val hcAvailability = remember { HealthConnectManager.availability(context) }
+
+  val canDrawOverlays = remember(uiState.healthSyncStatus, uiState.isLoaded) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
+  }
+  var notifGranted by remember {
+    mutableStateOf(
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    )
+  }
+
+  val hcLauncher = rememberLauncherForActivityResult(
+    contract = HealthConnectManager.permissionContract()
+  ) { granted ->
+    hcGranted = granted.containsAll(HealthConnectManager.permissions)
+    if (hcGranted) onSyncHealthNow()
+  }
+
+  val notifLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    notifGranted = granted
+  }
+
+  LaunchedEffect(Unit) {
+    hcGranted = HealthConnectManager.hasPermissions(context)
+  }
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -131,6 +185,233 @@ fun SettingsScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
+      // Optional Period Tracker toggle (no gender question)
+      SettingsSectionCard("OPTIONAL SECTIONS") {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.WaterDrop,
+              contentDescription = null,
+              tint = Color(0xFFD77C74),
+              modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text("Period tracker", style = MaterialTheme.typography.titleSmall)
+              Text(
+                text = "Daily flow, cramps, mood & cycle estimate",
+                style = MaterialTheme.typography.bodySmall,
+                color = extras.mutedInk
+              )
+            }
+          }
+          Switch(
+            checked = uiState.prefs.periodTrackerEnabled,
+            onCheckedChange = onPeriodTrackerToggle,
+            modifier = Modifier.testTag("period_tracker_toggle")
+          )
+        }
+        if (uiState.prefs.periodTrackerEnabled) {
+          Spacer(modifier = Modifier.height(10.dp))
+          OutlinedButton(
+            onClick = onOpenPeriodTracker,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+          ) {
+            Text("Open Period Tracker")
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Health Connect & Permissions (NO usage access, NO GPS)
+      SettingsSectionCard("HEALTH CONNECT & PERMISSIONS") {
+        Text(
+          text = "Read sleep & steps automatically into habits. No usage access • No GPS tracking.",
+          style = MaterialTheme.typography.bodySmall,
+          color = extras.mutedInk
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Health Connect row
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(
+              imageVector = Icons.Rounded.Favorite,
+              contentDescription = null,
+              tint = extras.accentSecondary,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text("Health Connect", style = MaterialTheme.typography.titleSmall)
+              Text(
+                text = when {
+                  hcAvailability == HealthAvailability.NOT_SUPPORTED -> "Needs Android 8.0+"
+                  hcAvailability == HealthAvailability.NOT_INSTALLED -> "Install Health Connect"
+                  hcGranted -> "Connected (steps & sleep)"
+                  else -> "Tap Allow to read steps & sleep"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = extras.mutedInk
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = {
+              if (hcAvailability == HealthAvailability.AVAILABLE) {
+                hcLauncher.launch(HealthConnectManager.permissions)
+              } else {
+                val uri = Uri.parse("market://details?id=com.google.android.apps.healthdata")
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+              }
+            },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .height(48.dp)
+              .testTag("health_connect_permission_button")
+          ) {
+            Text(if (hcGranted) "Manage" else "Allow")
+          }
+        }
+
+        if (hcGranted) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text("Auto-sync when Folio opens", style = MaterialTheme.typography.bodySmall)
+            Switch(
+              checked = uiState.prefs.healthConnectAutoSync,
+              onCheckedChange = onHealthAutoSyncToggle
+            )
+          }
+          Spacer(modifier = Modifier.height(6.dp))
+          Button(
+            onClick = onSyncHealthNow,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+              .testTag("health_sync_now_button")
+          ) {
+            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Sync Steps & Sleep Now")
+          }
+        }
+
+        uiState.healthSyncStatus?.let { status ->
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = status,
+            style = MaterialTheme.typography.labelSmall,
+            color = extras.accentSecondary
+          )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Draw over other apps permission
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(
+              imageVector = Icons.Rounded.Layers,
+              contentDescription = null,
+              tint = extras.accentPrimary,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text("Draw over other apps", style = MaterialTheme.typography.titleSmall)
+              Text(
+                text = if (canDrawOverlays) "Enabled for Study Mode pill" else "Shows Study Mode focus timer",
+                style = MaterialTheme.typography.labelSmall,
+                color = extras.mutedInk
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = {
+              val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+              )
+              runCatching { context.startActivity(intent) }
+            },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .height(48.dp)
+              .testTag("overlay_permission_button")
+          ) {
+            Text(if (canDrawOverlays) "On" else "Allow")
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Notifications permission
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(
+              imageVector = Icons.Rounded.Notifications,
+              contentDescription = null,
+              tint = extras.accentWarm,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text("Notifications", style = MaterialTheme.typography.titleSmall)
+              Text(
+                text = if (notifGranted) "Allowed" else "Needed for live Study timer",
+                style = MaterialTheme.typography.labelSmall,
+                color = extras.mutedInk
+              )
+            }
+          }
+          OutlinedButton(
+            onClick = {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+            },
+            enabled = !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .height(48.dp)
+              .testTag("notifications_permission_button")
+          ) {
+            Text(if (notifGranted) "On" else "Allow")
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
       // Adjustable Light / Dark Theme
       SettingsSectionCard("APPEARANCE") {
         Text("THEME MODE", style = MaterialTheme.typography.labelSmall, color = extras.mutedInk)
@@ -152,7 +433,7 @@ fun SettingsScreen(
         Text("DARK SURFACE TONE", style = MaterialTheme.typography.labelSmall, color = extras.mutedInk)
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "Soft navy or charcoal blue—never pure black.",
+          text = "High-contrast soft navy or charcoal blue—never pure black.",
           style = MaterialTheme.typography.bodySmall,
           color = extras.mutedInk
         )
@@ -180,7 +461,6 @@ fun SettingsScreen(
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Break Color Picker Row
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
@@ -315,12 +595,12 @@ fun SettingsScreen(
 
       SettingsSectionCard("ABOUT FOLIO") {
         Text(
-          text = "Folio • Offline Habit Tracker",
+          text = "Folio • Offline Habit Tracker v1.1",
           style = MaterialTheme.typography.titleSmall
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-          text = "No servers, no login, no internet required. Local storage only.",
+          text = "Local storage only. No accounts, no friends/sharing, no usage access, no GPS tracking.",
           style = MaterialTheme.typography.bodySmall,
           color = extras.mutedInk
         )

@@ -23,7 +23,10 @@ data class SectionTemplate(
   val scheduleType: ScheduleType,
   val weekdaysMask: Int,
   val timesPerWeekTarget: Int,
-  val subtitle: String
+  val subtitle: String,
+  val weeklyGoalType: WeeklyGoalType = WeeklyGoalType.DAYS,
+  val weeklyGoalTarget: Double = 5.0,
+  val aboveGoalExtraHours: Double = 1.0
 )
 
 object FolioTemplates {
@@ -122,12 +125,15 @@ object FolioTemplates {
       habitType = HabitType.COUNT_DURATION,
       unitLabel = "hrs",
       dailyTarget = 2.0,
-      aboveGoalTarget = 4.0,
+      aboveGoalTarget = 3.0,
       littleThreshold = 1.0,
       scheduleType = ScheduleType.EVERY_DAY,
       weekdaysMask = 0b1111111,
       timesPerWeekTarget = 7,
-      subtitle = "2 hrs/day • Count"
+      subtitle = "2 hrs/day • Study timer",
+      weeklyGoalType = WeeklyGoalType.AMOUNT_TIME,
+      weeklyGoalTarget = 12.0,
+      aboveGoalExtraHours = 1.0
     ),
     SectionTemplate(
       key = "workout",
@@ -142,7 +148,9 @@ object FolioTemplates {
       scheduleType = ScheduleType.TIMES_PER_WEEK,
       weekdaysMask = 0b1111111,
       timesPerWeekTarget = 4,
-      subtitle = "4x / week • Yes/No"
+      subtitle = "4x / week • Yes/No",
+      weeklyGoalType = WeeklyGoalType.DAYS,
+      weeklyGoalTarget = 4.0
     ),
     SectionTemplate(
       key = "water",
@@ -157,7 +165,9 @@ object FolioTemplates {
       scheduleType = ScheduleType.EVERY_DAY,
       weekdaysMask = 0b1111111,
       timesPerWeekTarget = 7,
-      subtitle = "8 glasses • Count"
+      subtitle = "8 glasses • Count",
+      weeklyGoalType = WeeklyGoalType.AMOUNT_TIME,
+      weeklyGoalTarget = 56.0
     ),
     SectionTemplate(
       key = "sleep",
@@ -172,7 +182,26 @@ object FolioTemplates {
       scheduleType = ScheduleType.EVERY_DAY,
       weekdaysMask = 0b1111111,
       timesPerWeekTarget = 7,
-      subtitle = "7.5 hrs • Duration"
+      subtitle = "7.5 hrs • Health Connect",
+      weeklyGoalType = WeeklyGoalType.AMOUNT_TIME,
+      weeklyGoalTarget = 52.0
+    ),
+    SectionTemplate(
+      key = "steps",
+      name = "Steps",
+      iconKey = "directions_walk",
+      category = "Health",
+      habitType = HabitType.COUNT_DURATION,
+      unitLabel = "steps",
+      dailyTarget = 8000.0,
+      aboveGoalTarget = 10000.0,
+      littleThreshold = 4000.0,
+      scheduleType = ScheduleType.EVERY_DAY,
+      weekdaysMask = 0b1111111,
+      timesPerWeekTarget = 7,
+      subtitle = "8,000 steps • Health Connect",
+      weeklyGoalType = WeeklyGoalType.AMOUNT_TIME,
+      weeklyGoalTarget = 56000.0
     ),
     SectionTemplate(
       key = "reading",
@@ -187,7 +216,9 @@ object FolioTemplates {
       scheduleType = ScheduleType.EVERY_DAY,
       weekdaysMask = 0b1111111,
       timesPerWeekTarget = 7,
-      subtitle = "30 min/day • Count"
+      subtitle = "30 min/day • Count",
+      weeklyGoalType = WeeklyGoalType.AMOUNT_TIME,
+      weeklyGoalTarget = 180.0
     )
   )
 }

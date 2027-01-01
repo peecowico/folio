@@ -72,6 +72,7 @@ import com.example.data.MarkerFaceStyle
 import com.example.data.ScheduleType
 import com.example.data.SectionTemplate
 import com.example.data.StreakEffect
+import com.example.data.WeeklyGoalType
 import com.example.domain.SectionAggregate
 import com.example.ui.components.ColorPickerDialog
 import com.example.ui.components.SmileyGlyph
@@ -88,6 +89,7 @@ fun SectionEditorDialog(
   template: SectionTemplate?,
   onDismiss: () -> Unit,
   onSave: (HabitSectionEntity, List<MarkerDraft>) -> Unit,
+  onDelete: (() -> Unit)? = null,
   onValidationError: (String, String) -> Unit
 ) {
   val extras = MaterialTheme.folioExtras
@@ -122,6 +124,18 @@ fun SectionEditorDialog(
   }
   var countdownEpochDay by remember { mutableStateOf(existing?.section?.countdownDateEpochDay) }
   var countdownLabel by remember { mutableStateOf(existing?.section?.countdownLabel ?: "") }
+  var weeklyGoalType by remember {
+    mutableStateOf(existing?.section?.weeklyGoalTypeEnum ?: template?.weeklyGoalType ?: WeeklyGoalType.DAYS)
+  }
+  var weeklyGoalTargetText by remember {
+    mutableStateOf(formatNumberClean(existing?.section?.weeklyGoalTarget ?: template?.weeklyGoalTarget ?: 5.0))
+  }
+  var aboveGoalExtraHoursText by remember {
+    mutableStateOf(formatNumberClean(existing?.section?.aboveGoalExtraHours ?: template?.aboveGoalExtraHours ?: 1.0))
+  }
+  val isStudyLike = category.equals("Study", ignoreCase = true) ||
+    name.equals("Study", ignoreCase = true) ||
+    name.equals("Studies", ignoreCase = true)
 
   val markers = remember {
     mutableStateListOf<MarkerDraft>().apply {
@@ -186,6 +200,18 @@ fun SectionEditorDialog(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.weight(1f)
           )
+          if (isEditing && onDelete != null) {
+            IconButton(
+              onClick = onDelete,
+              modifier = Modifier.testTag("editor_delete_section_button")
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = "Delete section",
+                tint = MaterialTheme.colorScheme.error
+              )
+            }
+          }
           Button(
             onClick = {
               val cleanName = name.trim()
@@ -239,7 +265,10 @@ fun SectionEditorDialog(
                 timesPerWeekTarget = timesPerWeek.coerceIn(1, 7),
                 countdownDateEpochDay = countdownEpochDay,
                 countdownLabel = countdownLabel.trim().ifEmpty { null },
-                createdDateEpochDay = existing?.section?.createdDateEpochDay ?: FolioDate.today()
+                createdDateEpochDay = existing?.section?.createdDateEpochDay ?: FolioDate.today(),
+                weeklyGoalType = weeklyGoalType.name,
+                weeklyGoalTarget = weeklyGoalTargetText.toDoubleOrNull()?.coerceAtLeast(0.5) ?: 5.0,
+                aboveGoalExtraHours = aboveGoalExtraHoursText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1.0
               )
               onSave(entity, finalMarkers)
             },
@@ -287,6 +316,9 @@ fun SectionEditorDialog(
                     scheduleType = t.scheduleType
                     weekdaysMask = t.weekdaysMask
                     timesPerWeek = t.timesPerWeekTarget
+                    weeklyGoalType = t.weeklyGoalType
+                    weeklyGoalTargetText = formatNumberClean(t.weeklyGoalTarget)
+                    aboveGoalExtraHoursText = formatNumberClean(t.aboveGoalExtraHours)
                   },
                   label = { Text(t.name) },
                   leadingIcon = {
@@ -496,6 +528,64 @@ fun SectionEditorDialog(
                   Icon(Icons.Rounded.Add, contentDescription = "More days per week")
                 }
               }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // Weekly goal card (+ Study extra hours for deep green)
+          EditorCard("WEEKLY GOAL") {
+            Text(
+              text = "Shown first on your Home screen as a live progress bar.",
+              style = MaterialTheme.typography.labelSmall,
+              color = extras.mutedInk
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              WeeklyGoalType.entries.forEach { gt ->
+                FilterChip(
+                  selected = weeklyGoalType == gt,
+                  onClick = { weeklyGoalType = gt },
+                  label = { Text(gt.label) },
+                  modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            val unitHint = if (weeklyGoalType == WeeklyGoalType.DAYS) {
+              "days / week"
+            } else {
+              "${unitLabel.ifBlank { if (isStudyLike) "hrs" else "units" }} / week"
+            }
+            OutlinedTextField(
+              value = weeklyGoalTargetText,
+              onValueChange = { s ->
+                if (s.isEmpty() || s.matches(Regex("^\\d*\\.?\\d{0,2}$"))) weeklyGoalTargetText = s
+              },
+              label = { Text("Weekly target ($unitHint)") },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("weekly_goal_target_input")
+            )
+            if (isStudyLike) {
+              Spacer(modifier = Modifier.height(10.dp))
+              OutlinedTextField(
+                value = aboveGoalExtraHoursText,
+                onValueChange = { s ->
+                  if (s.isEmpty() || s.matches(Regex("^\\d*\\.?\\d{0,2}$"))) aboveGoalExtraHoursText = s
+                },
+                label = { Text("Extra hours over goal for Deep Green") },
+                supportingText = { Text("Under goal = yellow • at goal = green • +extra = deep green") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("study_deep_green_extra_input")
+              )
             }
           }
 

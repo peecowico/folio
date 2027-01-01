@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Favorite
@@ -61,6 +62,7 @@ fun iconForKey(key: String): ImageVector = when (key) {
   "edit_note" -> Icons.Rounded.EditNote
   "self_improvement" -> Icons.Rounded.SelfImprovement
   "directions_run" -> Icons.Rounded.DirectionsRun
+  "directions_walk" -> Icons.Rounded.DirectionsWalk
   "music_note" -> Icons.Rounded.MusicNote
   "brush" -> Icons.Rounded.Brush
   "local_cafe" -> Icons.Rounded.LocalCafe

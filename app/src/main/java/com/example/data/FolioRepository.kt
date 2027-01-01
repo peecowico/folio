@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.combine
 data class FolioDataBundle(
   val sections: List<SectionAggregate>,
   val breaks: List<BreakWithTargets>,
+  val studySessions: List<StudySessionEntity>,
+  val periodLogs: List<PeriodLogEntity>,
   val prefs: FolioPrefsState
 )
 
@@ -27,8 +29,12 @@ class FolioRepository(
       dao.observeBreakCrossRefs(),
       dao.observeAllBadges()
     ) { breaks, refs, badges -> Triple(breaks, refs, badges) },
-    preferences.prefsFlow
-  ) { (sections, markers, logs), (breaks, refs, badges), prefs ->
+    combine(
+      dao.observeAllStudySessions(),
+      dao.observePeriodLogs(),
+      preferences.prefsFlow
+    ) { studySessions, periodLogs, prefs -> Triple(studySessions, periodLogs, prefs) }
+  ) { (sections, markers, logs), (breaks, refs, badges), (studySessions, periodLogs, prefs) ->
     val refsByBreak = refs.groupBy({ it.breakId }, { it.sectionId })
       .mapValues { it.value.toSet() }
     val breaksWithTargets = breaks.map { bp ->
@@ -37,6 +43,11 @@ class FolioRepository(
     val markersBySection = markers.groupBy { it.sectionId }
     val logsBySection = logs.groupBy { it.sectionId }
     val badgesBySection = badges.groupBy { it.sectionId }
+    val studyMinutesBySection = studySessions
+      .groupBy { it.sectionId }
+      .mapValues { (_, list) ->
+        list.groupBy { it.epochDay }.mapValues { (_, dayList) -> dayList.sumOf { it.durationMinutes } }
+      }
 
     val aggregates = sections.map { section ->
       val secMarkers = (markersBySection[section.id] ?: emptyList()).sortedBy { it.sortOrder }
@@ -48,13 +59,16 @@ class FolioRepository(
         markers = secMarkers,
         logsByDay = secLogs,
         breaks = secBreaks,
-        unlockedMilestones = secBadges
+        unlockedMilestones = secBadges,
+        studyMinutesByDay = studyMinutesBySection[section.id] ?: emptyMap()
       )
     }
 
     FolioDataBundle(
       sections = aggregates,
       breaks = breaksWithTargets,
+      studySessions = studySessions,
+      periodLogs = periodLogs,
       prefs = prefs
     )
   }
@@ -115,6 +129,15 @@ class FolioRepository(
     dao.deleteSectionById(sectionId)
   }
 
+  suspend fun renameCategory(oldCategory: String, newCategory: String) {
+    dao.renameCategory(oldCategory, newCategory.trim().ifEmpty { "Life" })
+  }
+
+  suspend fun deleteCategory(category: String) {
+    val fallback = if (category.equals("Life", ignoreCase = true)) "General" else "Life"
+    dao.renameCategory(category, fallback)
+  }
+
   suspend fun reorderSections(orderedIds: List<Long>) {
     dao.reorderSections(orderedIds)
   }
@@ -144,6 +167,25 @@ class FolioRepository(
     dao.insertBadge(MilestoneBadgeEntity(sectionId = sectionId, milestoneDays = milestoneDays))
   }
 
+  suspend fun recordStudySession(session: StudySessionEntity): Int {
+    dao.insertStudySession(session)
+    return dao.getStudyMinutesForDay(session.sectionId, session.epochDay)
+  }
+
+  suspend fun getStudyMinutesForDay(sectionId: Long, epochDay: Long): Int =
+    dao.getStudyMinutesForDay(sectionId, epochDay)
+
+  suspend fun getStudySessionCountForDay(sectionId: Long, epochDay: Long): Int =
+    dao.getStudySessionCountForDay(sectionId, epochDay)
+
+  suspend fun upsertPeriodLog(log: PeriodLogEntity) {
+    dao.upsertPeriodLog(log.copy(updatedAt = System.currentTimeMillis()))
+  }
+
+  suspend fun deletePeriodLog(epochDay: Long) {
+    dao.deletePeriodLog(epochDay)
+  }
+
   suspend fun saveBreak(period: BreakPeriodEntity, targetSectionIds: List<Long>): Long =
     dao.saveBreakWithSections(period, targetSectionIds)
 
@@ -154,19 +196,21 @@ class FolioRepository(
   suspend fun exportBackupJson(): String {
     val prefs = preferences.getSnapshot()
     val payload = FolioBackupPayload(
-      schemaVersion = 1,
+      schemaVersion = 2,
       exportedAtMillis = System.currentTimeMillis(),
       username = prefs.username,
       themeMode = prefs.themeMode.name,
       darkSurfaceTone = prefs.darkSurfaceTone.name,
       breakColorArgb = prefs.breakColorArgb,
+      periodTrackerEnabled = prefs.periodTrackerEnabled,
       sections = dao.getSectionsSnapshot().map {
         BackupSection(
           it.id, it.name, it.iconKey, it.category, it.sortOrder,
           it.habitType, it.unitLabel, it.dailyTarget, it.aboveGoalTarget,
           it.littleThreshold, it.scheduleType, it.weekdaysMask,
           it.timesPerWeekTarget, it.countdownDateEpochDay, it.countdownLabel,
-          it.createdDateEpochDay
+          it.createdDateEpochDay, it.weeklyGoalType, it.weeklyGoalTarget,
+          it.aboveGoalExtraHours
         )
       },
       markers = dao.getMarkersSnapshot().map {
@@ -186,6 +230,15 @@ class FolioRepository(
       },
       badges = dao.getBadgesSnapshot().map {
         BackupBadge(it.sectionId, it.milestoneDays, it.unlockedAt)
+      },
+      studySessions = dao.getStudySessionsSnapshot().map {
+        BackupStudySession(
+          it.id, it.sectionId, it.epochDay, it.durationMinutes,
+          it.startedAtMillis, it.endedAtMillis, it.breaksTaken
+        )
+      },
+      periodLogs = dao.getPeriodLogsSnapshot().map {
+        BackupPeriodLog(it.epochDay, it.flow, it.cramps, it.mood, it.note, it.updatedAt)
       }
     )
     return BackupManager.encode(payload)
@@ -199,7 +252,8 @@ class FolioRepository(
           it.habitType, it.unitLabel, it.dailyTarget, it.aboveGoalTarget,
           it.littleThreshold, it.scheduleType, it.weekdaysMask,
           it.timesPerWeekTarget, it.countdownDateEpochDay, it.countdownLabel,
-          it.createdDateEpochDay
+          it.createdDateEpochDay, it.weeklyGoalType, it.weeklyGoalTarget,
+          it.aboveGoalExtraHours
         )
       },
       markers = payload.markers.map {
@@ -219,6 +273,15 @@ class FolioRepository(
       },
       badges = payload.badges.map {
         MilestoneBadgeEntity(it.sectionId, it.milestoneDays, it.unlockedAt)
+      },
+      studySessions = payload.studySessions.map {
+        StudySessionEntity(
+          it.id, it.sectionId, it.epochDay, it.durationMinutes,
+          it.startedAtMillis, it.endedAtMillis, it.breaksTaken
+        )
+      },
+      periodLogs = payload.periodLogs.map {
+        PeriodLogEntity(it.epochDay, it.flow, it.cramps, it.mood, it.note, it.updatedAt)
       }
     )
 
@@ -228,7 +291,8 @@ class FolioRepository(
       username = payload.username,
       themeMode = mode,
       darkSurfaceTone = tone,
-      breakColorArgb = payload.breakColorArgb
+      breakColorArgb = payload.breakColorArgb,
+      periodTrackerEnabled = payload.periodTrackerEnabled
     )
   }
 }

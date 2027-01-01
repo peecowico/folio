@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,15 +34,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.FolioColorDefaults
 import com.example.data.FolioDate
 import com.example.data.FolioTemplates
 import com.example.data.HabitType
@@ -67,6 +74,7 @@ import com.example.data.ScheduleType
 import com.example.data.SectionTemplate
 import com.example.domain.SectionAggregate
 import com.example.domain.StreakCalculator
+import com.example.domain.WeeklyGoalProgress
 import com.example.ui.FolioUiState
 import com.example.ui.components.RetroDisplayHeading
 import com.example.ui.components.RetroWordmark
@@ -81,13 +89,19 @@ import com.example.ui.theme.folioExtras
 fun HomeScreen(
   uiState: FolioUiState,
   onSelectCategory: (String) -> Unit,
+  onDeleteCategory: (String) -> Unit,
   onSelectSection: (Long) -> Unit,
+  onDeleteSection: (SectionAggregate) -> Unit,
   onOpenDayMark: (sectionId: Long, epochDay: Long) -> Unit,
   onOpenMonthView: (Long) -> Unit,
   onEditSection: (Long) -> Unit,
   onAddCustomSection: () -> Unit,
   onStartFromTemplate: (SectionTemplate) -> Unit,
   onOpenReorder: () -> Unit,
+  onStartQuickFlow: () -> Unit,
+  onOpenDailyWrapUp: () -> Unit,
+  onOpenStudyMode: (Long) -> Unit,
+  onOpenPeriodTracker: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val extras = MaterialTheme.folioExtras
@@ -108,7 +122,7 @@ fun HomeScreen(
           .widthIn(max = 640.dp)
           .padding(horizontal = 20.dp, vertical = 14.dp)
       ) {
-        // Editorial top header: bold wordmark + compact live date chip
+        // Editorial top header
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -176,7 +190,7 @@ fun HomeScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (uiState.sections.isEmpty()) {
           EmptyTemplatePicker(
@@ -184,7 +198,70 @@ fun HomeScreen(
             onCreateCustom = onAddCustomSection
           )
         } else {
-          // Active habit dark editorial hero card
+          // 1. Weekly Goals progress bars FIRST on the Home screen
+          if (uiState.weeklyGoalProgresses.isNotEmpty()) {
+            WeeklyGoalsCard(
+              goals = uiState.weeklyGoalProgresses,
+              onSelectSection = onSelectSection
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+          }
+
+          // Compact Quick-flow / Wrap-up action strip
+          val unmarkedCount = uiState.unmarkedTodaySections.size
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Button(
+              onClick = if (unmarkedCount > 0) onStartQuickFlow else onOpenDailyWrapUp,
+              shape = RoundedCornerShape(16.dp),
+              colors = ButtonDefaults.buttonColors(
+                containerColor = if (unmarkedCount > 0) extras.accentSecondary else extras.cardSurface,
+                contentColor = if (unmarkedCount > 0) Color.White else MaterialTheme.colorScheme.onSurface
+              ),
+              border = if (unmarkedCount > 0) null else BorderStroke(1.dp, extras.hairline),
+              modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .testTag("quick_flow_button")
+            ) {
+              Icon(
+                imageVector = if (unmarkedCount > 0) Icons.Rounded.Bolt else Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = if (unmarkedCount > 0) "Quick-flow ($unmarkedCount left)" else "Daily wrap-up",
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+              )
+            }
+
+            if (uiState.prefs.periodTrackerEnabled) {
+              OutlinedButton(
+                onClick = onOpenPeriodTracker,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                  .height(48.dp)
+                  .testTag("open_period_tracker_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.WaterDrop,
+                  contentDescription = "Period tracker",
+                  tint = Color(0xFFD77C74),
+                  modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Cycle", maxLines = 1)
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // 2. Active habit dark editorial hero card
           val deck = uiState.filteredSections
           val active = uiState.activeSection
           if (active != null && deck.isNotEmpty()) {
@@ -206,7 +283,9 @@ fun HomeScreen(
                 breakColorArgb = uiState.prefs.breakColorArgb,
                 onOpenDayMark = onOpenDayMark,
                 onOpenMonthView = onOpenMonthView,
-                onEditSection = onEditSection
+                onEditSection = onEditSection,
+                onDeleteSection = { onDeleteSection(current) },
+                onOpenStudyMode = { onOpenStudyMode(current.section.id) }
               )
             }
 
@@ -219,41 +298,73 @@ fun HomeScreen(
               modifier = Modifier.fillMaxWidth()
             ) {
               Text(
-                text = "Your folders",
+                text = "Your sections",
                 style = MaterialTheme.typography.headlineSmall
               )
               Text(
-                text = "${deck.size} ${if (deck.size == 1) "folder" else "folders"}",
+                text = "${deck.size} ${if (deck.size == 1) "section" else "sections"}",
                 style = MaterialTheme.typography.labelMedium,
                 color = extras.mutedInk
               )
             }
 
-            // Category filter pills
-            if (uiState.categories.size > 2) {
+            // Category filter pills WITH visible delete button on each custom/active category
+            if (uiState.categories.size > 1) {
               Spacer(modifier = Modifier.height(8.dp))
               Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                   .fillMaxWidth()
                   .horizontalScroll(rememberScrollState())
               ) {
                 uiState.categories.forEach { cat ->
-                  FilterChip(
-                    selected = uiState.selectedCategory.equals(cat, ignoreCase = true),
-                    onClick = { onSelectCategory(cat) },
-                    label = {
-                      Text(text = cat, style = MaterialTheme.typography.labelMedium)
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                  )
+                  val isSelected = uiState.selectedCategory.equals(cat, ignoreCase = true)
+                  val canDelete = cat != "All"
+                  Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else extras.cardSurface,
+                    border = BorderStroke(
+                      1.dp,
+                      if (isSelected) extras.accentPrimary else extras.hairline
+                    ),
+                    modifier = Modifier
+                      .heightIn(min = 48.dp)
+                      .clip(RoundedCornerShape(14.dp))
+                      .clickable { onSelectCategory(cat) }
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      modifier = Modifier.padding(start = 12.dp, end = if (canDelete) 2.dp else 12.dp)
+                    ) {
+                      Text(
+                        text = cat,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                      )
+                      if (canDelete) {
+                        IconButton(
+                          onClick = { onDeleteCategory(cat) },
+                          modifier = Modifier.testTag("delete_category_$cat")
+                        ) {
+                          Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete $cat category",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                          )
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Colorful 2-column tabbed folder grid
+            // Colorful 2-column tabbed folder grid WITH visible delete icon on each section
             val rows = deck.chunked(2)
             rows.forEachIndexed { rIdx, pair ->
               Row(
@@ -274,6 +385,7 @@ fun HomeScreen(
                     currentStreak = snap.currentStreak,
                     activeBreakName = snap.activeBreakName,
                     onClick = { onSelectSection(item.section.id) },
+                    onDelete = { onDeleteSection(item) },
                     modifier = Modifier.weight(1f)
                   )
                 }
@@ -284,10 +396,30 @@ fun HomeScreen(
             }
           }
         }
+
+        // Show period tracker shortcut even when user has no habit sections yet
+        if (uiState.sections.isEmpty() && uiState.prefs.periodTrackerEnabled) {
+          Spacer(modifier = Modifier.height(14.dp))
+          OutlinedButton(
+            onClick = onOpenPeriodTracker,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(48.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.WaterDrop,
+              contentDescription = null,
+              tint = Color(0xFFD77C74),
+              modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Open Period Tracker")
+          }
+        }
       }
     }
 
-    // Floating circular plus button above bottom pill dock
     FloatingActionButton(
       onClick = onAddCustomSection,
       containerColor = extras.accentPrimary,
@@ -308,6 +440,100 @@ fun HomeScreen(
 }
 
 @Composable
+private fun WeeklyGoalsCard(
+  goals: List<WeeklyGoalProgress>,
+  onSelectSection: (Long) -> Unit
+) {
+  val extras = MaterialTheme.folioExtras
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = extras.cardSurface,
+    modifier = Modifier
+      .fillMaxWidth()
+      .border(1.2.dp, extras.hairline, RoundedCornerShape(22.dp))
+      .testTag("weekly_goals_card")
+  ) {
+    Column(modifier = Modifier.padding(16.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(
+          text = "Weekly goals",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold
+        )
+        val metCount = goals.count { it.isMet }
+        Text(
+          text = "$metCount/${goals.size} met",
+          style = MaterialTheme.typography.labelSmall,
+          color = extras.accentSecondary,
+          fontWeight = FontWeight.SemiBold
+        )
+      }
+      Spacer(modifier = Modifier.height(10.dp))
+      goals.forEach { goal ->
+        val barColor = when {
+          goal.isMet -> Color(FolioColorDefaults.DONE_GREEN.toInt())
+          goal.fraction >= 0.45f -> Color(FolioColorDefaults.LITTLE_AMBER.toInt())
+          else -> Color(FolioColorDefaults.MISSED_CORAL.toInt())
+        }
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onSelectSection(goal.sectionId) }
+            .padding(vertical = 5.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = iconForKey(goal.iconKey),
+                contentDescription = null,
+                tint = extras.mutedInk,
+                modifier = Modifier.size(15.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = goal.sectionName,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+            }
+            Text(
+              text = "${formatNumberClean(goal.currentValue)} / ${formatNumberClean(goal.targetValue)} ${goal.unitLabel}",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (goal.isMet) Color(FolioColorDefaults.ABOVE_GOAL_GREEN.toInt()) else extras.mutedInk
+            )
+          }
+          Spacer(modifier = Modifier.height(5.dp))
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(8.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(MaterialTheme.colorScheme.surfaceVariant)
+          ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth(goal.fraction.coerceIn(0.03f, 1f).let { if (goal.currentValue == 0.0) 0f else it })
+                .height(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(barColor)
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun HeroHabitCard(
   aggregate: SectionAggregate,
   accentColor: Color,
@@ -315,7 +541,9 @@ private fun HeroHabitCard(
   breakColorArgb: Long,
   onOpenDayMark: (Long, Long) -> Unit,
   onOpenMonthView: (Long) -> Unit,
-  onEditSection: (Long) -> Unit
+  onEditSection: (Long) -> Unit,
+  onDeleteSection: () -> Unit,
+  onOpenStudyMode: () -> Unit
 ) {
   val extras = MaterialTheme.folioExtras
   val snapshot = StreakCalculator.buildSnapshot(aggregate, todayEpochDay)
@@ -357,15 +585,27 @@ private fun HeroHabitCard(
           )
         }
 
-        IconButton(
-          onClick = { onEditSection(aggregate.section.id) },
-          modifier = Modifier.testTag("edit_active_section_button")
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Edit,
-            contentDescription = "Edit section",
-            tint = extras.heroMuted
-          )
+        Row {
+          IconButton(
+            onClick = { onEditSection(aggregate.section.id) },
+            modifier = Modifier.testTag("edit_active_section_button")
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Edit,
+              contentDescription = "Edit section",
+              tint = extras.heroMuted
+            )
+          }
+          IconButton(
+            onClick = onDeleteSection,
+            modifier = Modifier.testTag("delete_active_section_button")
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.DeleteOutline,
+              contentDescription = "Delete section",
+              tint = Color(0xFFF08A82)
+            )
+          }
         }
       }
 
@@ -431,7 +671,6 @@ private fun HeroHabitCard(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Crisp inline streak metrics
       Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth()
@@ -492,7 +731,6 @@ private fun HeroHabitCard(
 
       Spacer(modifier = Modifier.height(18.dp))
 
-      // 7-day interactive smiley marker strip
       Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth()
@@ -504,10 +742,7 @@ private fun HeroHabitCard(
             cell.isBreakDay -> Color(breakColorArgb.toInt())
             else -> extras.heroInk.copy(alpha = if (cell.isScheduled) 0.12f else 0.05f)
           }
-          val borderColor = when {
-            cell.isToday -> accentColor
-            else -> Color.Transparent
-          }
+          val borderColor = if (cell.isToday) accentColor else Color.Transparent
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -609,7 +844,7 @@ private fun HeroHabitCard(
           onClick = { onOpenMonthView(aggregate.section.id) },
           shape = RoundedCornerShape(14.dp),
           colors = ButtonDefaults.outlinedButtonColors(contentColor = extras.heroInk),
-          border = androidx.compose.foundation.BorderStroke(1.dp, extras.heroInk.copy(alpha = 0.25f)),
+          border = BorderStroke(1.dp, extras.heroInk.copy(alpha = 0.25f)),
           contentPadding = PaddingValues(horizontal = 12.dp),
           modifier = Modifier
             .weight(1f)
@@ -640,14 +875,35 @@ private fun HeroHabitCard(
           )
         }
       }
+
+      // Study Mode button strictly on Study sections
+      if (aggregate.section.isStudySection) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Button(
+          onClick = onOpenStudyMode,
+          shape = RoundedCornerShape(14.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = Color(FolioColorDefaults.DONE_GREEN.toInt()),
+            contentColor = Color.White
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("start_study_mode_button")
+        ) {
+          Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          val todayMins = aggregate.studyMinutesOnDay(todayEpochDay)
+          Text(
+            text = if (todayMins > 0) "Start Study Mode (${todayMins}m today)" else "Start Study Mode",
+            fontWeight = FontWeight.Bold
+          )
+        }
+      }
     }
   }
 }
 
-/**
- * Playful tabbed flat folder card inspired by the new studio reference.
- * Has a tiny left ear tab, a crisp peeking inner sheet line, and bold readable typography.
- */
 @Composable
 private fun HabitFolderCard(
   aggregate: SectionAggregate,
@@ -656,6 +912,7 @@ private fun HabitFolderCard(
   currentStreak: Int,
   activeBreakName: String?,
   onClick: () -> Unit,
+  onDelete: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val extras = MaterialTheme.folioExtras
@@ -668,7 +925,6 @@ private fun HabitFolderCard(
       .testTag("folder_tab_${aggregate.section.id}")
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-      // Folder top ear + peeking inner sheet
       Row(
         verticalAlignment = Alignment.Bottom,
         modifier = Modifier.fillMaxWidth()
@@ -692,12 +948,11 @@ private fun HabitFolderCard(
         )
       }
 
-      // Main folder body
       Column(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 104.dp)
+          .heightIn(min = 108.dp)
           .clip(RoundedCornerShape(topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
           .background(folderColor)
           .then(
@@ -707,20 +962,24 @@ private fun HabitFolderCard(
               RoundedCornerShape(topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
             ) else Modifier
           )
-          .padding(14.dp)
+          .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 12.dp)
       ) {
         Row(
           verticalAlignment = Alignment.Top,
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier.fillMaxWidth()
         ) {
-          Column(modifier = Modifier.weight(1f)) {
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .padding(top = 4.dp)
+          ) {
             Text(
               text = aggregate.section.name,
               fontFamily = SpaceGroteskFontFamily,
               fontWeight = FontWeight.Bold,
-              fontSize = 17.sp,
-              lineHeight = 20.sp,
+              fontSize = 16.sp,
+              lineHeight = 19.sp,
               color = ink,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis
@@ -734,14 +993,30 @@ private fun HabitFolderCard(
               overflow = TextOverflow.Ellipsis
             )
           }
+
+          IconButton(
+            onClick = onDelete,
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .testTag("delete_section_${aggregate.section.id}")
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.DeleteOutline,
+              contentDescription = "Delete ${aggregate.section.name}",
+              tint = ink.copy(alpha = 0.78f),
+              modifier = Modifier.size(18.dp)
+            )
+          }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 8.dp)
         ) {
           Text(
             text = "$currentStreak day${if (currentStreak == 1) "" else "s"}",
@@ -786,12 +1061,12 @@ private fun EmptyTemplatePicker(
     ) {
       Column(modifier = Modifier.padding(20.dp)) {
         Text(
-          text = "Pick a starter folder",
+          text = "Pick a starter section",
           style = MaterialTheme.typography.headlineMedium
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "Tap any template below to begin tracking. Customize colors, smiley markers, and schedules anytime.",
+          text = "Tap any template below to begin tracking. Customize colors, smiley markers, and weekly goals anytime.",
           style = MaterialTheme.typography.bodySmall,
           color = extras.mutedInk
         )
@@ -867,7 +1142,7 @@ private fun EmptyTemplatePicker(
         ) {
           Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Create Custom Folder")
+          Text("Create Custom Section")
         }
       }
     }

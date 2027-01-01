@@ -440,13 +440,13 @@ fun MissedDayMiniDialog(
         BubbleMascot(mood = BubbleMood.REMINDER, size = 58.dp, wobble = true)
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "You didn't mark yesterday for ${aggregate.section.name}",
+          text = "you missed yesterday, please log it",
           style = MaterialTheme.typography.titleMedium,
           textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = FolioDate.formatShortDay(yesterdayEpochDay),
+          text = "${aggregate.section.name} • ${FolioDate.formatShortDay(yesterdayEpochDay)}",
           style = MaterialTheme.typography.labelSmall,
           color = extras.mutedInk
         )

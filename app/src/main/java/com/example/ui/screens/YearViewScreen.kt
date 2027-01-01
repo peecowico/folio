@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,27 +39,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.FolioColorDefaults
 import com.example.data.FolioDate
-import com.example.domain.SectionAggregate
+import com.example.domain.ColorSplitSummary
 import com.example.domain.StreakCalculator
 import com.example.ui.FolioUiState
 import com.example.ui.components.RetroDisplayHeading
-import com.example.ui.components.SmileyGlyph
-import com.example.ui.components.contrastInkFor
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.folioExtras
 
+/**
+ * Year View matrix:
+ *  - 12 months across horizontally (Jan..Dec)
+ *  - Days 1..31 going down vertically (February stops at 28 or 29; 30-day months stop at 30)
+ *  - Each cell colored green / deep green / yellow / red (or rest grey / lavender break)
+ *  - Shown per section so the user sees the color split for each subject.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun YearViewScreen(
   uiState: FolioUiState,
   onSelectSection: (Long) -> Unit,
+  onOpenDayMark: (sectionId: Long, epochDay: Long) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier
 ) {
   val extras = MaterialTheme.folioExtras
@@ -78,10 +84,10 @@ fun YearViewScreen(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .widthIn(max = 660.dp)
-        .padding(horizontal = 20.dp, vertical = 14.dp)
+        .widthIn(max = 760.dp)
+        .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-      RetroDisplayHeading(text = "Year Grid", fontSize = 30.sp)
+      RetroDisplayHeading(text = "Year View", fontSize = 30.sp)
       Spacer(modifier = Modifier.height(6.dp))
 
       if (active == null) {
@@ -93,11 +99,14 @@ fun YearViewScreen(
             .fillMaxWidth()
             .border(1.5.dp, extras.hairline, RoundedCornerShape(22.dp))
         ) {
-          Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("No habits yet", style = MaterialTheme.typography.headlineSmall)
+          Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+            Text("No sections yet", style = MaterialTheme.typography.headlineSmall)
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-              "Add a section on Home to see all 12 months filled with colored squares.",
+              "Add a section on Home to see the 12-month × 31-day color matrix.",
               style = MaterialTheme.typography.bodySmall,
               color = extras.mutedInk
             )
@@ -106,7 +115,7 @@ fun YearViewScreen(
         return@Column
       }
 
-      // Section switcher chips
+      // Per-section switcher chips
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
@@ -118,20 +127,22 @@ fun YearViewScreen(
             selected = sec.section.id == active.section.id,
             onClick = { onSelectSection(sec.section.id) },
             label = { Text(sec.section.name, style = MaterialTheme.typography.labelMedium) },
-            modifier = Modifier.heightIn(min = 48.dp)
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("year_section_chip_${sec.section.id}")
           )
         }
       }
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Year selector + yearly percentage summary
       val yearStart = FolioDate.toEpochDay(selectedYear, 1, 1)
       val yearEnd = FolioDate.toEpochDay(selectedYear, 12, 31)
-      val summary = remember(active, selectedYear, uiState.todayEpochDay) {
-        StreakCalculator.computeRangeSummary(active, yearStart, yearEnd, uiState.todayEpochDay)
+      val split = remember(active, selectedYear, uiState.todayEpochDay) {
+        StreakCalculator.computeColorSplit(active, yearStart, yearEnd, uiState.todayEpochDay)
       }
 
+      // Year selector + color split card
       Surface(
         shape = RoundedCornerShape(22.dp),
         color = extras.cardSurface,
@@ -150,15 +161,17 @@ fun YearViewScreen(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
               Text(
-                text = selectedYear.toString(),
+                text = "$selectedYear • ${active.section.name}",
                 fontFamily = SpaceGroteskFontFamily,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                fontSize = 24.sp
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = MaterialTheme.colorScheme.onSurface
               )
+              val febDays = FolioDate.daysInMonth(selectedYear, 2)
               Text(
-                text = "${summary.completionPercent}% green • ${summary.completedDaysCount} logged",
+                text = "${split.totalLoggedOrBreak} days logged • Feb has $febDays days",
                 style = MaterialTheme.typography.labelSmall,
-                color = extras.accentSecondary
+                color = extras.mutedInk
               )
             }
             IconButton(onClick = { selectedYear += 1 }) {
@@ -167,55 +180,22 @@ fun YearViewScreen(
           }
 
           Spacer(modifier = Modifier.height(10.dp))
+          ColorSplitBar(split = split, breakColorArgb = uiState.prefs.breakColorArgb)
+          Spacer(modifier = Modifier.height(10.dp))
+
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
           ) {
-            active.markers.forEach { marker ->
-              val bg = Color(marker.colorArgb.toInt())
-              val fg = contrastInkFor(marker.colorArgb)
-              val count = summary.markerCounts[marker.id] ?: 0
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(bg)
-                  .padding(horizontal = 8.dp, vertical = 4.dp)
-              ) {
-                SmileyGlyph(
-                  faceStyle = marker.faceStyleEnum,
-                  inkColor = fg,
-                  modifier = Modifier.size(13.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = "${marker.label} $count",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = fg
-                )
-              }
+            SplitChip("Deep Green", split.deepGreenDays, split.pct(split.deepGreenDays), Color(FolioColorDefaults.ABOVE_GOAL_GREEN.toInt()))
+            SplitChip("Green", split.greenDays, split.pct(split.greenDays), Color(FolioColorDefaults.DONE_GREEN.toInt()))
+            SplitChip("Yellow", split.yellowDays, split.pct(split.yellowDays), Color(FolioColorDefaults.LITTLE_AMBER.toInt()))
+            SplitChip("Red", split.redDays, split.pct(split.redDays), Color(FolioColorDefaults.MISSED_CORAL.toInt()))
+            if (split.restDays > 0) {
+              SplitChip("Rest", split.restDays, split.pct(split.restDays), Color(FolioColorDefaults.REST_SLATE.toInt()))
             }
-            if (summary.breakDaysCount > 0) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(Color(uiState.prefs.breakColorArgb.toInt()))
-                  .padding(horizontal = 8.dp, vertical = 4.dp)
-              ) {
-                Icon(
-                  Icons.Rounded.Spa,
-                  contentDescription = null,
-                  tint = contrastInkFor(uiState.prefs.breakColorArgb),
-                  modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = "Break ${summary.breakDaysCount}",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = contrastInkFor(uiState.prefs.breakColorArgb)
-                )
-              }
+            if (split.breakDays > 0) {
+              SplitChip("Break", split.breakDays, split.pct(split.breakDays), Color(uiState.prefs.breakColorArgb.toInt()))
             }
           }
         }
@@ -223,28 +203,139 @@ fun YearViewScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // 12-month mini square grids (3 columns x 4 rows)
-      val emptyCellColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+      // 12-month horizontal x 31-day vertical grid with sticky day-number column
+      val emptyCellColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (extras.isDark) 0.7f else 0.9f)
+      val futureCellColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
       val breakColor = Color(uiState.prefs.breakColorArgb.toInt())
+      val hScroll = rememberScrollState()
+      val cellW = 28.dp
+      val cellH = 22.dp
+      val cellGap = 3.dp
 
-      for (row in 0 until 4) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp)
-        ) {
-          for (col in 0 until 3) {
-            val month = row * 3 + col + 1
-            MiniMonthCard(
-              year = selectedYear,
-              month = month,
-              aggregate = active,
-              todayEpochDay = uiState.todayEpochDay,
-              emptyCellColor = emptyCellColor,
-              breakColor = breakColor,
-              modifier = Modifier.weight(1f)
-            )
+      Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = extras.cardSurface,
+        modifier = Modifier
+          .fillMaxWidth()
+          .border(1.5.dp, extras.hairline, RoundedCornerShape(20.dp))
+      ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+          Text(
+            text = "Months across • Days 1–31 down (tap any day to log)",
+            style = MaterialTheme.typography.labelSmall,
+            color = extras.mutedInk
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+
+          Row(modifier = Modifier.fillMaxWidth()) {
+            // Sticky day-number column (1..31)
+            Column(
+              verticalArrangement = Arrangement.spacedBy(cellGap),
+              modifier = Modifier.width(28.dp)
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .width(28.dp)
+                  .height(22.dp)
+              ) {
+                Text(
+                  text = "D",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = extras.mutedInk
+                )
+              }
+              for (day in 1..31) {
+                Box(
+                  contentAlignment = Alignment.CenterEnd,
+                  modifier = Modifier
+                    .width(28.dp)
+                    .height(cellH)
+                    .padding(end = 6.dp)
+                ) {
+                  Text(
+                    text = day.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = extras.mutedInk
+                  )
+                }
+              }
+            }
+
+            // Horizontally scrollable 12 months
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(cellGap),
+              modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(hScroll)
+                .testTag("year_matrix_grid")
+            ) {
+              for (month in 1..12) {
+                val daysInMonth = FolioDate.daysInMonth(selectedYear, month)
+                Column(
+                  verticalArrangement = Arrangement.spacedBy(cellGap),
+                  horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                  // Month header (J F M ... / Jan Feb ...)
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .width(cellW)
+                      .height(22.dp)
+                  ) {
+                    Text(
+                      text = FolioDate.monthShort(month).take(3),
+                      style = MaterialTheme.typography.labelSmall,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      textAlign = TextAlign.Center,
+                      maxLines = 1
+                    )
+                  }
+
+                  for (day in 1..31) {
+                    if (day > daysInMonth) {
+                      // Empty slot for Feb 29/30/31 and 30-day months' 31st
+                      Spacer(
+                        modifier = Modifier
+                          .width(cellW)
+                          .height(cellH)
+                      )
+                    } else {
+                      val epochDay = FolioDate.toEpochDay(selectedYear, month, day)
+                      val marker = active.markerForDay(epochDay)
+                      val isBreak = active.isBreakDay(epochDay)
+                      val isToday = epochDay == uiState.todayEpochDay
+                      val cellColor = when {
+                        marker != null -> Color(marker.colorArgb.toInt())
+                        isBreak -> breakColor
+                        epochDay > uiState.todayEpochDay -> futureCellColor
+                        else -> emptyCellColor
+                      }
+
+                      Box(
+                        modifier = Modifier
+                          .width(cellW)
+                          .height(cellH)
+                          .clip(RoundedCornerShape(5.dp))
+                          .background(cellColor)
+                          .then(
+                            if (isToday) Modifier.border(
+                              2.dp,
+                              extras.accentPrimary,
+                              RoundedCornerShape(5.dp)
+                            ) else Modifier
+                          )
+                          .clickable { onOpenDayMark(active.section.id, epochDay) }
+                      )
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -253,78 +344,99 @@ fun YearViewScreen(
 }
 
 @Composable
-private fun MiniMonthCard(
-  year: Int,
-  month: Int,
-  aggregate: SectionAggregate,
-  todayEpochDay: Long,
-  emptyCellColor: Color,
-  breakColor: Color,
-  modifier: Modifier = Modifier
+private fun ColorSplitBar(
+  split: ColorSplitSummary,
+  breakColorArgb: Long
 ) {
-  val extras = MaterialTheme.folioExtras
-  val daysInMonth = FolioDate.daysInMonth(year, month)
-  val firstDow = FolioDate.dayOfWeek(FolioDate.firstDayOfMonth(year, month))
-  val leading = firstDow - 1
-  val accentPrimary = extras.accentPrimary
-
-  Surface(
-    shape = RoundedCornerShape(14.dp),
-    color = extras.cardSurface,
-    modifier = modifier.border(1.dp, extras.hairline, RoundedCornerShape(14.dp))
+  val total = split.totalLoggedOrBreak
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(14.dp)
+      .clip(RoundedCornerShape(999.dp))
+      .background(MaterialTheme.colorScheme.surfaceVariant)
   ) {
-    Column(modifier = Modifier.padding(8.dp)) {
-      Text(
-        text = FolioDate.monthShort(month).uppercase(),
-        style = MaterialTheme.typography.labelSmall,
-        color = extras.mutedInk
-      )
-      Spacer(modifier = Modifier.height(6.dp))
-      Canvas(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(68.dp)
-      ) {
-        val cols = 7
-        val rows = 6
-        val gap = 2.dp.toPx()
-        val cellW = (size.width - gap * (cols - 1)) / cols
-        val cellH = (size.height - gap * (rows - 1)) / rows
-        val side = minOf(cellW, cellH)
-        val xPad = (size.width - (side * cols + gap * (cols - 1))) / 2f
-
-        for (d in 1..daysInMonth) {
-          val idx = leading + d - 1
-          val r = idx / 7
-          val c = idx % 7
-          val epochDay = FolioDate.toEpochDay(year, month, d)
-          val marker = aggregate.markerForDay(epochDay)
-          val isBreak = aggregate.isBreakDay(epochDay)
-          val color = when {
-            marker != null -> Color(marker.colorArgb.toInt())
-            isBreak -> breakColor
-            epochDay > todayEpochDay -> emptyCellColor.copy(alpha = 0.42f)
-            else -> emptyCellColor
-          }
-          val left = xPad + c * (side + gap)
-          val top = r * (side + gap)
-          drawRoundRect(
-            color = color,
-            topLeft = Offset(left, top),
-            size = Size(side, side),
-            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+    if (total > 0) {
+      Row(modifier = Modifier.fillMaxSize()) {
+        if (split.deepGreenDays > 0) {
+          Box(
+            modifier = Modifier
+              .weight(split.deepGreenDays.toFloat())
+              .fillMaxSize()
+              .background(Color(FolioColorDefaults.ABOVE_GOAL_GREEN.toInt()))
           )
-          if (epochDay == todayEpochDay) {
-            drawRoundRect(
-              color = accentPrimary,
-              topLeft = Offset(left - 0.8f, top - 0.8f),
-              size = Size(side + 1.6f, side + 1.6f),
-              cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-              style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
-            )
-          }
+        }
+        if (split.greenDays > 0) {
+          Box(
+            modifier = Modifier
+              .weight(split.greenDays.toFloat())
+              .fillMaxSize()
+              .background(Color(FolioColorDefaults.DONE_GREEN.toInt()))
+          )
+        }
+        if (split.yellowDays > 0) {
+          Box(
+            modifier = Modifier
+              .weight(split.yellowDays.toFloat())
+              .fillMaxSize()
+              .background(Color(FolioColorDefaults.LITTLE_AMBER.toInt()))
+          )
+        }
+        if (split.redDays > 0) {
+          Box(
+            modifier = Modifier
+              .weight(split.redDays.toFloat())
+              .fillMaxSize()
+              .background(Color(FolioColorDefaults.MISSED_CORAL.toInt()))
+          )
+        }
+        if (split.restDays > 0) {
+          Box(
+            modifier = Modifier
+              .weight(split.restDays.toFloat())
+              .fillMaxSize()
+              .background(Color(FolioColorDefaults.REST_SLATE.toInt()))
+          )
+        }
+        if (split.breakDays > 0) {
+          Box(
+            modifier = Modifier
+              .weight(split.breakDays.toFloat())
+              .fillMaxSize()
+              .background(Color(breakColorArgb.toInt()))
+          )
         }
       }
     }
+  }
+}
+
+@Composable
+private fun SplitChip(
+  label: String,
+  count: Int,
+  pct: Int,
+  color: Color
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier
+      .clip(RoundedCornerShape(8.dp))
+      .background(color.copy(alpha = 0.22f))
+      .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+      .padding(horizontal = 8.dp, vertical = 4.dp)
+  ) {
+    Box(
+      modifier = Modifier
+        .size(9.dp)
+        .clip(RoundedCornerShape(3.dp))
+        .background(color)
+    )
+    Spacer(modifier = Modifier.width(5.dp))
+    Text(
+      text = "$label $count ($pct%)",
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.colorScheme.onSurface
+    )
   }
 }

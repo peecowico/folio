@@ -42,20 +42,20 @@ private val LightExtras = FolioExtras(
   gridLine = ChalkGrid,
   hairline = ChalkBorder,
   mutedInk = StudioMuted,
-  heroSurface = StudioInk,
-  heroInk = Color(0xFFFAF8F5),
-  heroMuted = Color(0xFFA9A59D),
+  heroSurface = Color(0xFF232623),
+  heroInk = Color(0xFFFAF9F5),
+  heroMuted = Color(0xFFC2C0B8),
   folderTabs = listOf(
-    MarigoldFolder,
-    CobaltFolder,
-    TangerineFolder,
-    LavenderFolder,
-    MintFolder,
-    SlateFolder
+    PastelGreenFolder,
+    PastelYellowFolder,
+    PastelRedFolder,
+    PastelBlueFolder,
+    PastelLavenderFolder,
+    PastelSandFolder
   ),
   accentPrimary = CobaltAccent,
   accentSecondary = EmeraldAccent,
-  accentWarm = TangerineFolder,
+  accentWarm = Color(0xFFE6B645),
   navPillSurface = Color(0xFFFFFFFF),
   navPillActive = StudioInk,
   navPillActiveInk = Color(0xFFFFFFFF)
@@ -68,21 +68,21 @@ private val SoftNavyExtras = FolioExtras(
   gridLine = NavyGrid,
   hairline = NavyBorder,
   mutedInk = DarkMuted,
-  heroSurface = Color(0xFF0F131B),
+  heroSurface = Color(0xFF28344B),
   heroInk = DarkInk,
-  heroMuted = Color(0xFF9399A6),
+  heroMuted = Color(0xFFBDC5D6),
   folderTabs = listOf(
-    DarkFolderMarigold,
-    DarkFolderCobalt,
-    DarkFolderTangerine,
+    DarkFolderGreen,
+    DarkFolderYellow,
+    DarkFolderRed,
+    DarkFolderBlue,
     DarkFolderLavender,
-    DarkFolderMint,
     DarkFolderSlate
   ),
   accentPrimary = DarkCobalt,
   accentSecondary = DarkEmerald,
   accentWarm = DarkMarigold,
-  navPillSurface = Color(0xFF232B3B),
+  navPillSurface = Color(0xFF263147),
   navPillActive = DarkInk,
   navPillActiveInk = NavyBg
 )
@@ -94,21 +94,21 @@ private val CharcoalBlueExtras = FolioExtras(
   gridLine = CharcoalBlueGrid,
   hairline = CharcoalBlueBorder,
   mutedInk = DarkMuted,
-  heroSurface = Color(0xFF13161B),
+  heroSurface = Color(0xFF2F3847),
   heroInk = DarkInk,
-  heroMuted = Color(0xFF969CA6),
+  heroMuted = Color(0xFFC2C7D1),
   folderTabs = listOf(
-    DarkFolderMarigold,
-    DarkFolderCobalt,
-    DarkFolderTangerine,
+    DarkFolderGreen,
+    DarkFolderYellow,
+    DarkFolderRed,
+    DarkFolderBlue,
     DarkFolderLavender,
-    DarkFolderMint,
     DarkFolderSlate
   ),
   accentPrimary = DarkCobalt,
   accentSecondary = DarkEmerald,
   accentWarm = DarkMarigold,
-  navPillSurface = Color(0xFF272D36),
+  navPillSurface = Color(0xFF2C3442),
   navPillActive = DarkInk,
   navPillActiveInk = CharcoalBlueBg
 )
@@ -120,11 +120,11 @@ private val FolioLightScheme = lightColorScheme(
   onPrimary = Color.White,
   primaryContainer = CobaltSoft,
   onPrimaryContainer = StudioInk,
-  secondary = CobaltAccent,
+  secondary = EmeraldAccent,
   onSecondary = Color.White,
   secondaryContainer = EmeraldSoft,
   onSecondaryContainer = StudioInk,
-  tertiary = EmeraldAccent,
+  tertiary = CobaltAccent,
   onTertiary = Color.White,
   background = ChalkBg,
   onBackground = StudioInk,
@@ -134,7 +134,7 @@ private val FolioLightScheme = lightColorScheme(
   onSurfaceVariant = StudioMuted,
   outline = ChalkBorder,
   outlineVariant = ChalkGrid,
-  error = Color(0xFFD64541),
+  error = Color(0xFFC9443F),
   onError = Color.White
 )
 
@@ -145,7 +145,7 @@ private val SoftNavyScheme = darkColorScheme(
   onPrimaryContainer = DarkInk,
   secondary = DarkEmerald,
   onSecondary = Color(0xFF082417),
-  secondaryContainer = Color(0xFF1D3A2F),
+  secondaryContainer = Color(0xFF214235),
   onSecondaryContainer = DarkInk,
   tertiary = DarkMarigold,
   onTertiary = Color(0xFF2B2002),
@@ -157,7 +157,7 @@ private val SoftNavyScheme = darkColorScheme(
   onSurfaceVariant = DarkMuted,
   outline = NavyBorder,
   outlineVariant = NavyGrid,
-  error = Color(0xFFEB736E),
+  error = Color(0xFFF0807A),
   onError = Color(0xFF3A1210)
 )
 
@@ -168,7 +168,7 @@ private val CharcoalBlueScheme = darkColorScheme(
   onPrimaryContainer = DarkInk,
   secondary = DarkEmerald,
   onSecondary = Color(0xFF082417),
-  secondaryContainer = Color(0xFF1E372D),
+  secondaryContainer = Color(0xFF234034),
   onSecondaryContainer = DarkInk,
   tertiary = DarkMarigold,
   onTertiary = Color(0xFF2B2002),
@@ -180,7 +180,7 @@ private val CharcoalBlueScheme = darkColorScheme(
   onSurfaceVariant = DarkMuted,
   outline = CharcoalBlueBorder,
   outlineVariant = CharcoalBlueGrid,
-  error = Color(0xFFEB736E),
+  error = Color(0xFFF0807A),
   onError = Color(0xFF3A1210)
 )
 

@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BackupManager
@@ -13,12 +14,22 @@ import com.example.data.FolioDate
 import com.example.data.FolioPreferences
 import com.example.data.FolioPrefsState
 import com.example.data.FolioRepository
+import com.example.data.HabitLogEntity
 import com.example.data.HabitSectionEntity
 import com.example.data.MarkerDraft
+import com.example.data.PeriodCramps
+import com.example.data.PeriodFlow
+import com.example.data.PeriodLogEntity
+import com.example.data.PeriodMood
+import com.example.data.StudySessionEntity
 import com.example.data.ThemeMode
 import com.example.domain.BreakWithTargets
+import com.example.domain.PeriodPrediction
+import com.example.domain.PeriodPredictor
 import com.example.domain.SectionAggregate
 import com.example.domain.StreakCalculator
+import com.example.domain.WeeklyGoalProgress
+import com.example.health.HealthConnectManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +62,10 @@ data class FolioUiState(
   val prefs: FolioPrefsState = FolioPrefsState(),
   val sections: List<SectionAggregate> = emptyList(),
   val breaks: List<BreakWithTargets> = emptyList(),
+  val studySessions: List<StudySessionEntity> = emptyList(),
+  val periodLogs: List<PeriodLogEntity> = emptyList(),
+  val periodPrediction: PeriodPrediction? = null,
+  val weeklyGoalProgresses: List<WeeklyGoalProgress> = emptyList(),
   val selectedCategory: String = "All",
   val selectedSectionId: Long = -1L,
   val missedQueue: List<SectionAggregate> = emptyList(),
@@ -59,7 +74,10 @@ data class FolioUiState(
   val celebration: MilestoneCelebration? = null,
   val bubbleAlert: BubbleAlert? = null,
   val pendingRestore: FolioBackupPayload? = null,
-  val statusMessage: String? = null
+  val statusMessage: String? = null,
+  val healthSyncStatus: String? = null,
+  val isQuickFlowActive: Boolean = false,
+  val dailyWrapUpVisible: Boolean = false
 ) {
   val categories: List<String>
     get() = listOf("All") + sections.map { it.section.category.trim() }
@@ -75,6 +93,12 @@ data class FolioUiState(
     get() = filteredSections.firstOrNull { it.section.id == selectedSectionId }
       ?: filteredSections.firstOrNull()
       ?: sections.firstOrNull()
+
+  val unmarkedTodaySections: List<SectionAggregate>
+    get() = sections.filter { !StreakCalculator.isTodayMarked(it, todayEpochDay) }
+
+  val todayStudyMinutesTotal: Int
+    get() = studySessions.filter { it.epochDay == todayEpochDay }.sumOf { it.durationMinutes }
 }
 
 class FolioViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,10 +114,13 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
   private val _bubbleAlert = MutableStateFlow<BubbleAlert?>(null)
   private val _pendingRestore = MutableStateFlow<FolioBackupPayload?>(null)
   private val _statusMessage = MutableStateFlow<String?>(null)
+  private val _healthSyncStatus = MutableStateFlow<String?>(null)
   private val _missedQueue = MutableStateFlow<List<SectionAggregate>>(emptyList())
   private val _missedPromptTotal = MutableStateFlow(0)
   private val _didCheckMissedThisLaunch = MutableStateFlow(false)
   private val _localSelectedSectionId = MutableStateFlow(-1L)
+  private val _isQuickFlowActive = MutableStateFlow(false)
+  private val _dailyWrapUpVisible = MutableStateFlow(false)
 
   private data class TransientState(
     val category: String,
@@ -104,7 +131,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     val celebration: MilestoneCelebration?,
     val bubbleAlert: BubbleAlert?,
     val pendingRestore: FolioBackupPayload?,
-    val statusMessage: String?
+    val statusMessage: String?,
+    val healthSyncStatus: String?,
+    val isQuickFlowActive: Boolean,
+    val dailyWrapUpVisible: Boolean
   )
 
   private val transientFlow = combine(
@@ -113,8 +143,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     },
     combine(_dayMarkRequest, _celebration, _bubbleAlert, _pendingRestore, _statusMessage) { dm, cel, ba, pr, sm ->
       listOf<Any?>(dm, cel, ba, pr, sm)
+    },
+    combine(_healthSyncStatus, _isQuickFlowActive, _dailyWrapUpVisible) { hs, qf, wrap ->
+      listOf<Any?>(hs, qf, wrap)
     }
-  ) { a, b ->
+  ) { a, b, c ->
     @Suppress("UNCHECKED_CAST")
     TransientState(
       category = a[0] as String,
@@ -125,7 +158,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       celebration = b[1] as MilestoneCelebration?,
       bubbleAlert = b[2] as BubbleAlert?,
       pendingRestore = b[3] as FolioBackupPayload?,
-      statusMessage = b[4] as String?
+      statusMessage = b[4] as String?,
+      healthSyncStatus = c[0] as String?,
+      isQuickFlowActive = c[1] as Boolean,
+      dailyWrapUpVisible = c[2] as Boolean
     )
   }
 
@@ -139,6 +175,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       bundle.prefs.activeSectionId > 0L && bundle.sections.any { it.section.id == bundle.prefs.activeSectionId } -> bundle.prefs.activeSectionId
       else -> bundle.sections.firstOrNull()?.section?.id ?: -1L
     }
+
+    val validCategory = if (
+      t.category == "All" ||
+      bundle.sections.any { it.section.category.equals(t.category, ignoreCase = true) }
+    ) t.category else "All"
 
     // Check missed yesterday once per launch after data & onboarding load
     if (!_didCheckMissedThisLaunch.value && bundle.prefs.hasSeenMascotIntro && bundle.sections.isNotEmpty()) {
@@ -159,6 +200,14 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       bundle.sections.find { it.section.id == queued.section.id }
     }.filter { StreakCalculator.shouldPromptYesterdayMissed(it, today) }
 
+    val weeklyProgresses = bundle.sections.map {
+      StreakCalculator.computeWeeklyGoalProgress(it, today)
+    }
+
+    val periodPrediction = if (bundle.prefs.periodTrackerEnabled) {
+      PeriodPredictor.predict(bundle.periodLogs, today)
+    } else null
+
     val greeting = FolioDate.greetingForHour(FolioDate.currentHour(), bundle.prefs.username)
 
     FolioUiState(
@@ -168,7 +217,11 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       prefs = bundle.prefs,
       sections = bundle.sections,
       breaks = bundle.breaks,
-      selectedCategory = t.category,
+      studySessions = bundle.studySessions,
+      periodLogs = bundle.periodLogs,
+      periodPrediction = periodPrediction,
+      weeklyGoalProgresses = weeklyProgresses,
+      selectedCategory = validCategory,
       selectedSectionId = effectiveSelectedId,
       missedQueue = freshQueue,
       missedPromptTotal = t.missedTotal,
@@ -176,7 +229,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       celebration = t.celebration,
       bubbleAlert = t.bubbleAlert,
       pendingRestore = t.pendingRestore,
-      statusMessage = t.statusMessage
+      statusMessage = t.statusMessage,
+      healthSyncStatus = t.healthSyncStatus,
+      isQuickFlowActive = t.isQuickFlowActive,
+      dailyWrapUpVisible = t.dailyWrapUpVisible
     )
   }.stateIn(
     scope = viewModelScope,
@@ -215,6 +271,25 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun setPeriodTrackerEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.preferences.setPeriodTrackerEnabled(enabled)
+      _statusMessage.value = if (enabled) "Period tracker enabled" else "Period tracker hidden"
+    }
+  }
+
+  fun setHealthConnectAutoSync(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.preferences.setHealthConnectAutoSync(enabled)
+    }
+  }
+
+  fun setStudyAllowedApps(packages: Set<String>) {
+    viewModelScope.launch {
+      repository.preferences.setStudyAllowedApps(packages)
+    }
+  }
+
   fun selectCategory(category: String) {
     _selectedCategory.value = category
   }
@@ -234,6 +309,29 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     _dayMarkRequest.value = null
   }
 
+  fun startQuickFlow() {
+    if (uiState.value.unmarkedTodaySections.isEmpty()) {
+      _dailyWrapUpVisible.value = true
+    } else {
+      _isQuickFlowActive.value = true
+    }
+  }
+
+  fun exitQuickFlow(openWrapUp: Boolean) {
+    _isQuickFlowActive.value = false
+    if (openWrapUp) {
+      _dailyWrapUpVisible.value = true
+    }
+  }
+
+  fun openDailyWrapUp() {
+    _dailyWrapUpVisible.value = true
+  }
+
+  fun dismissDailyWrapUp() {
+    _dailyWrapUpVisible.value = false
+  }
+
   fun markDay(
     sectionId: Long,
     epochDay: Long,
@@ -244,7 +342,6 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       repository.upsertLog(sectionId, epochDay, markerId, numericValue)
       _dayMarkRequest.value = null
 
-      // Advance missed-day queue if this was yesterday for the top queued section
       val today = FolioDate.today()
       if (epochDay == today - 1 && _missedQueue.value.any { it.section.id == sectionId }) {
         val next = _missedQueue.value.filterNot { it.section.id == sectionId }
@@ -254,23 +351,28 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         }
       }
 
-      // Check for newly unlocked 7 / 30 / 100 milestones
-      val currentState = uiState.value
-      val agg = currentState.sections.find { it.section.id == sectionId } ?: return@launch
-      val updatedLogs = agg.logsByDay.toMutableMap().apply {
-        put(
-          epochDay,
-          com.example.data.HabitLogEntity(sectionId, epochDay, markerId, numericValue)
-        )
-      }
-      val updatedAgg = agg.copy(logsByDay = updatedLogs)
-      val (currentStreak, _) = StreakCalculator.computeStreaks(updatedAgg, today)
-      val newlyUnlocked = StreakCalculator.findNewMilestones(currentStreak, agg.unlockedMilestones)
-      if (newlyUnlocked.isNotEmpty()) {
-        newlyUnlocked.forEach { repository.unlockBadge(sectionId, it) }
-        val topMilestone = newlyUnlocked.maxOrNull() ?: return@launch
-        _celebration.value = MilestoneCelebration(agg.section.name, topMilestone)
-      }
+      checkMilestones(sectionId, epochDay, markerId, numericValue, today)
+    }
+  }
+
+  private suspend fun checkMilestones(
+    sectionId: Long,
+    epochDay: Long,
+    markerId: Long,
+    numericValue: Double?,
+    today: Long
+  ) {
+    val agg = uiState.value.sections.find { it.section.id == sectionId } ?: return
+    val updatedLogs = agg.logsByDay.toMutableMap().apply {
+      put(epochDay, HabitLogEntity(sectionId, epochDay, markerId, numericValue))
+    }
+    val updatedAgg = agg.copy(logsByDay = updatedLogs)
+    val (currentStreak, _) = StreakCalculator.computeStreaks(updatedAgg, today)
+    val newlyUnlocked = StreakCalculator.findNewMilestones(currentStreak, agg.unlockedMilestones)
+    if (newlyUnlocked.isNotEmpty()) {
+      newlyUnlocked.forEach { repository.unlockBadge(sectionId, it) }
+      val topMilestone = newlyUnlocked.maxOrNull() ?: return
+      _celebration.value = MilestoneCelebration(agg.section.name, topMilestone)
     }
   }
 
@@ -279,6 +381,150 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       repository.clearLog(sectionId, epochDay)
       _dayMarkRequest.value = null
     }
+  }
+
+  fun completeStudySession(
+    sectionId: Long,
+    durationMinutes: Int,
+    startedAtMillis: Long,
+    endedAtMillis: Long,
+    breaksTaken: Int,
+    openWrapUp: Boolean,
+    onDone: () -> Unit = {}
+  ) {
+    viewModelScope.launch {
+      val today = FolioDate.today()
+      val existingCount = repository.getStudySessionCountForDay(sectionId, today)
+      if (existingCount == 0 && durationMinutes < 10) {
+        _bubbleAlert.value = BubbleAlert(
+          title = "10 min minimum",
+          message = "Your first study session of the day needs at least 10 minutes before saving.",
+          isWarning = true
+        )
+        return@launch
+      }
+      val safeMins = durationMinutes.coerceAtLeast(1)
+      val totalMinutes = repository.recordStudySession(
+        StudySessionEntity(
+          sectionId = sectionId,
+          epochDay = today,
+          durationMinutes = safeMins,
+          startedAtMillis = startedAtMillis,
+          endedAtMillis = endedAtMillis,
+          breaksTaken = breaksTaken
+        )
+      )
+
+      val agg = uiState.value.sections.find { it.section.id == sectionId }
+      if (agg != null) {
+        val marker = StreakCalculator.matchStudyMarker(agg.section, agg.markers, totalMinutes)
+        if (marker != null) {
+          val isMin = agg.section.unitLabel.equals("min", ignoreCase = true)
+          val numeric = if (isMin) totalMinutes.toDouble() else totalMinutes / 60.0
+          repository.upsertLog(sectionId, today, marker.id, numeric)
+          checkMilestones(sectionId, today, marker.id, numeric, today)
+        }
+      }
+
+      _statusMessage.value = "Saved ${safeMins}m study session (${totalMinutes}m today)"
+      onDone()
+      if (openWrapUp) {
+        _dailyWrapUpVisible.value = true
+      }
+    }
+  }
+
+  fun savePeriodLog(
+    epochDay: Long,
+    flow: PeriodFlow,
+    cramps: PeriodCramps,
+    mood: PeriodMood,
+    note: String
+  ) {
+    viewModelScope.launch {
+      repository.upsertPeriodLog(
+        PeriodLogEntity(
+          epochDay = epochDay,
+          flow = flow.name,
+          cramps = cramps.name,
+          mood = mood.name,
+          note = note.trim()
+        )
+      )
+      _statusMessage.value = "Period log saved"
+    }
+  }
+
+  fun deletePeriodLog(epochDay: Long) {
+    viewModelScope.launch {
+      repository.deletePeriodLog(epochDay)
+      _statusMessage.value = "Period log removed"
+    }
+  }
+
+  fun syncHealthConnect(context: Context, silentIfUnavailable: Boolean = false) {
+    viewModelScope.launch {
+      if (!HealthConnectManager.hasPermissions(context)) {
+        if (!silentIfUnavailable) {
+          _healthSyncStatus.value = "Grant Health Connect permission to sync steps & sleep."
+        }
+        return@launch
+      }
+      val snapshot = HealthConnectManager.readTodayStepsAndSleep(context)
+      if (snapshot.errorMessage != null) {
+        if (!silentIfUnavailable) {
+          _healthSyncStatus.value = snapshot.errorMessage
+        }
+        return@launch
+      }
+
+      val today = FolioDate.today()
+      val updatedParts = mutableListOf<String>()
+      val sections = uiState.value.sections
+
+      snapshot.steps?.let { steps ->
+        val stepsSection = sections.firstOrNull {
+          it.section.name.contains("step", ignoreCase = true) ||
+            it.section.unitLabel.equals("steps", ignoreCase = true)
+        }
+        if (stepsSection != null) {
+          val marker = StreakCalculator.matchMarkerForValue(stepsSection.markers, steps.toDouble())
+          if (marker != null) {
+            repository.upsertLog(stepsSection.section.id, today, marker.id, steps.toDouble())
+            updatedParts.add("$steps steps")
+          }
+        } else {
+          updatedParts.add("$steps steps (add a Steps habit to auto-log)")
+        }
+      }
+
+      snapshot.sleepHours?.let { hrs ->
+        val sleepSection = sections.firstOrNull {
+          it.section.name.contains("sleep", ignoreCase = true) ||
+            it.section.iconKey == "bedtime"
+        }
+        if (sleepSection != null) {
+          val marker = StreakCalculator.matchMarkerForValue(sleepSection.markers, hrs)
+          if (marker != null) {
+            repository.upsertLog(sleepSection.section.id, today, marker.id, hrs)
+            updatedParts.add("%.1f hrs sleep".format(hrs))
+          }
+        } else {
+          updatedParts.add("%.1f hrs sleep (add a Sleep habit to auto-log)".format(hrs))
+        }
+      }
+
+      repository.preferences.setLastHealthSyncMillis(System.currentTimeMillis())
+      _healthSyncStatus.value = if (updatedParts.isNotEmpty()) {
+        "Synced: ${updatedParts.joinToString(" • ")}"
+      } else {
+        "Connected — no steps or sleep logged yet today."
+      }
+    }
+  }
+
+  fun clearHealthSyncStatus() {
+    _healthSyncStatus.value = null
   }
 
   fun dismissCurrentMissedPrompt() {
@@ -347,6 +593,16 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       repository.deleteSection(sectionId)
       _statusMessage.value = "Section deleted"
       onDeleted()
+    }
+  }
+
+  fun deleteCategory(category: String) {
+    viewModelScope.launch {
+      repository.deleteCategory(category)
+      if (_selectedCategory.value.equals(category, ignoreCase = true)) {
+        _selectedCategory.value = "All"
+      }
+      _statusMessage.value = "Category removed"
     }
   }
 

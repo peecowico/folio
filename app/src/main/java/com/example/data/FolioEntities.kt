@@ -23,13 +23,24 @@ data class HabitSectionEntity(
   val timesPerWeekTarget: Int = 5,
   val countdownDateEpochDay: Long? = null,
   val countdownLabel: String? = null,
-  val createdDateEpochDay: Long = FolioDate.today()
+  val createdDateEpochDay: Long = FolioDate.today(),
+  val weeklyGoalType: String = WeeklyGoalType.DAYS.name,
+  val weeklyGoalTarget: Double = 5.0,
+  val aboveGoalExtraHours: Double = 1.0
 ) {
   val habitTypeEnum: HabitType
     get() = runCatching { HabitType.valueOf(habitType) }.getOrDefault(HabitType.YES_NO)
 
   val scheduleTypeEnum: ScheduleType
     get() = runCatching { ScheduleType.valueOf(scheduleType) }.getOrDefault(ScheduleType.EVERY_DAY)
+
+  val weeklyGoalTypeEnum: WeeklyGoalType
+    get() = runCatching { WeeklyGoalType.valueOf(weeklyGoalType) }.getOrDefault(WeeklyGoalType.DAYS)
+
+  val isStudySection: Boolean
+    get() = category.equals("Study", ignoreCase = true) ||
+      name.equals("Study", ignoreCase = true) ||
+      name.equals("Studies", ignoreCase = true)
 }
 
 @Entity(
@@ -143,3 +154,44 @@ data class MilestoneBadgeEntity(
   val milestoneDays: Int,
   val unlockedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(
+  tableName = "study_sessions",
+  foreignKeys = [
+    ForeignKey(
+      entity = HabitSectionEntity::class,
+      parentColumns = ["id"],
+      childColumns = ["sectionId"],
+      onDelete = ForeignKey.CASCADE
+    )
+  ],
+  indices = [Index("sectionId"), Index("epochDay")]
+)
+data class StudySessionEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val sectionId: Long,
+  val epochDay: Long,
+  val durationMinutes: Int,
+  val startedAtMillis: Long,
+  val endedAtMillis: Long,
+  val breaksTaken: Int = 0
+)
+
+@Entity(tableName = "period_logs")
+data class PeriodLogEntity(
+  @PrimaryKey val epochDay: Long,
+  val flow: String = PeriodFlow.NONE.name,
+  val cramps: String = PeriodCramps.NONE.name,
+  val mood: String = PeriodMood.CALM.name,
+  val note: String = "",
+  val updatedAt: Long = System.currentTimeMillis()
+) {
+  val flowEnum: PeriodFlow
+    get() = runCatching { PeriodFlow.valueOf(flow) }.getOrDefault(PeriodFlow.NONE)
+
+  val crampsEnum: PeriodCramps
+    get() = runCatching { PeriodCramps.valueOf(cramps) }.getOrDefault(PeriodCramps.NONE)
+
+  val moodEnum: PeriodMood
+    get() = runCatching { PeriodMood.valueOf(mood) }.getOrDefault(PeriodMood.CALM)
+}

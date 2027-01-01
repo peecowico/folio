@@ -6,18 +6,21 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 @JsonClass(generateAdapter = true)
 data class FolioBackupPayload(
-  val schemaVersion: Int = 1,
+  val schemaVersion: Int = 2,
   val exportedAtMillis: Long,
   val username: String = "",
   val themeMode: String = ThemeMode.LIGHT.name,
   val darkSurfaceTone: String = DarkSurfaceTone.SOFT_NAVY.name,
   val breakColorArgb: Long = FolioColorDefaults.DEFAULT_BREAK_LAVENDER,
+  val periodTrackerEnabled: Boolean = false,
   val sections: List<BackupSection> = emptyList(),
   val markers: List<BackupMarker> = emptyList(),
   val logs: List<BackupLog> = emptyList(),
   val breaks: List<BackupBreak> = emptyList(),
   val breakRefs: List<BackupBreakRef> = emptyList(),
-  val badges: List<BackupBadge> = emptyList()
+  val badges: List<BackupBadge> = emptyList(),
+  val studySessions: List<BackupStudySession> = emptyList(),
+  val periodLogs: List<BackupPeriodLog> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -37,7 +40,10 @@ data class BackupSection(
   val timesPerWeekTarget: Int,
   val countdownDateEpochDay: Long?,
   val countdownLabel: String?,
-  val createdDateEpochDay: Long
+  val createdDateEpochDay: Long,
+  val weeklyGoalType: String = WeeklyGoalType.DAYS.name,
+  val weeklyGoalTarget: Double = 5.0,
+  val aboveGoalExtraHours: Double = 1.0
 )
 
 @JsonClass(generateAdapter = true)
@@ -82,6 +88,27 @@ data class BackupBadge(
   val sectionId: Long,
   val milestoneDays: Int,
   val unlockedAt: Long
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupStudySession(
+  val id: Long = 0L,
+  val sectionId: Long,
+  val epochDay: Long,
+  val durationMinutes: Int,
+  val startedAtMillis: Long,
+  val endedAtMillis: Long,
+  val breaksTaken: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupPeriodLog(
+  val epochDay: Long,
+  val flow: String = PeriodFlow.NONE.name,
+  val cramps: String = PeriodCramps.NONE.name,
+  val mood: String = PeriodMood.CALM.name,
+  val note: String = "",
+  val updatedAt: Long = 0L
 )
 
 object BackupManager {

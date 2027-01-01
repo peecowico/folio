@@ -21,10 +21,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.CobaltFolder
-import com.example.ui.theme.LavenderFolder
-import com.example.ui.theme.MintFolder
-import com.example.ui.theme.TangerineFolder
+import com.example.ui.theme.PastelBlueFolder
+import com.example.ui.theme.PastelGreenFolder
+import com.example.ui.theme.PastelLavenderFolder
+import com.example.ui.theme.PastelYellowFolder
 import com.example.ui.theme.folioExtras
 
 enum class BubbleMood {
@@ -70,10 +70,10 @@ fun BubbleMascot(
   }
 
   val primaryColor = when (mood) {
-    BubbleMood.INTRO -> CobaltFolder
-    BubbleMood.REMINDER -> LavenderFolder
-    BubbleMood.WARNING -> TangerineFolder
-    BubbleMood.CELEBRATE -> MintFolder
+    BubbleMood.INTRO -> PastelBlueFolder
+    BubbleMood.REMINDER -> PastelLavenderFolder
+    BubbleMood.WARNING -> PastelYellowFolder
+    BubbleMood.CELEBRATE -> PastelGreenFolder
   }
   val deepColor = when (mood) {
     BubbleMood.INTRO -> Color(0xFF2162CC)

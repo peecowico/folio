@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -23,7 +24,11 @@ data class FolioPrefsState(
   val breakColorArgb: Long = FolioColorDefaults.DEFAULT_BREAK_LAVENDER,
   val hasSeenMascotIntro: Boolean = false,
   val lastMissedPromptEpochDay: Long = -1L,
-  val activeSectionId: Long = -1L
+  val activeSectionId: Long = -1L,
+  val periodTrackerEnabled: Boolean = false,
+  val healthConnectAutoSync: Boolean = true,
+  val studyAllowedApps: Set<String> = emptySet(),
+  val lastHealthSyncMillis: Long = 0L
 )
 
 class FolioPreferences(private val context: Context) {
@@ -36,6 +41,10 @@ class FolioPreferences(private val context: Context) {
     val SEEN_INTRO = booleanPreferencesKey("has_seen_mascot_intro")
     val LAST_MISSED_PROMPT = longPreferencesKey("last_missed_prompt_epoch_day")
     val ACTIVE_SECTION_ID = longPreferencesKey("active_section_id")
+    val PERIOD_TRACKER_ENABLED = booleanPreferencesKey("period_tracker_enabled")
+    val HEALTH_AUTO_SYNC = booleanPreferencesKey("health_connect_auto_sync")
+    val STUDY_ALLOWED_APPS = stringSetPreferencesKey("study_allowed_apps")
+    val LAST_HEALTH_SYNC = longPreferencesKey("last_health_sync_millis")
   }
 
   val prefsFlow: Flow<FolioPrefsState> = context.folioDataStore.data.map { p ->
@@ -50,7 +59,11 @@ class FolioPreferences(private val context: Context) {
       breakColorArgb = p[Keys.BREAK_COLOR] ?: FolioColorDefaults.DEFAULT_BREAK_LAVENDER,
       hasSeenMascotIntro = p[Keys.SEEN_INTRO] ?: false,
       lastMissedPromptEpochDay = p[Keys.LAST_MISSED_PROMPT] ?: -1L,
-      activeSectionId = p[Keys.ACTIVE_SECTION_ID] ?: -1L
+      activeSectionId = p[Keys.ACTIVE_SECTION_ID] ?: -1L,
+      periodTrackerEnabled = p[Keys.PERIOD_TRACKER_ENABLED] ?: false,
+      healthConnectAutoSync = p[Keys.HEALTH_AUTO_SYNC] ?: true,
+      studyAllowedApps = p[Keys.STUDY_ALLOWED_APPS] ?: emptySet(),
+      lastHealthSyncMillis = p[Keys.LAST_HEALTH_SYNC] ?: 0L
     )
   }
 
@@ -87,17 +100,35 @@ class FolioPreferences(private val context: Context) {
     context.folioDataStore.edit { it[Keys.ACTIVE_SECTION_ID] = sectionId }
   }
 
+  suspend fun setPeriodTrackerEnabled(enabled: Boolean) {
+    context.folioDataStore.edit { it[Keys.PERIOD_TRACKER_ENABLED] = enabled }
+  }
+
+  suspend fun setHealthConnectAutoSync(enabled: Boolean) {
+    context.folioDataStore.edit { it[Keys.HEALTH_AUTO_SYNC] = enabled }
+  }
+
+  suspend fun setStudyAllowedApps(packages: Set<String>) {
+    context.folioDataStore.edit { it[Keys.STUDY_ALLOWED_APPS] = packages }
+  }
+
+  suspend fun setLastHealthSyncMillis(millis: Long) {
+    context.folioDataStore.edit { it[Keys.LAST_HEALTH_SYNC] = millis }
+  }
+
   suspend fun restorePrefs(
     username: String,
     themeMode: ThemeMode,
     darkSurfaceTone: DarkSurfaceTone,
-    breakColorArgb: Long
+    breakColorArgb: Long,
+    periodTrackerEnabled: Boolean = false
   ) {
     context.folioDataStore.edit {
       it[Keys.USERNAME] = username.trim()
       it[Keys.THEME_MODE] = themeMode.name
       it[Keys.DARK_TONE] = darkSurfaceTone.name
       it[Keys.BREAK_COLOR] = breakColorArgb
+      it[Keys.PERIOD_TRACKER_ENABLED] = periodTrackerEnabled
       it[Keys.SEEN_INTRO] = true
     }
   }
