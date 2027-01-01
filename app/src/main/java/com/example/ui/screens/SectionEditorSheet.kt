@@ -97,6 +97,7 @@ fun SectionEditorDialog(
 
   var name by remember { mutableStateOf(existing?.section?.name ?: template?.name ?: "") }
   var iconKey by remember { mutableStateOf(existing?.section?.iconKey ?: template?.iconKey ?: "menu_book") }
+  var folderColorArgb by remember { mutableStateOf(existing?.section?.folderColorArgb ?: -1L) }
   var category by remember { mutableStateOf(existing?.section?.category ?: template?.category ?: "Life") }
   var habitType by remember {
     mutableStateOf(existing?.section?.habitTypeEnum ?: template?.habitType ?: HabitType.YES_NO)
@@ -268,7 +269,8 @@ fun SectionEditorDialog(
                 createdDateEpochDay = existing?.section?.createdDateEpochDay ?: FolioDate.today(),
                 weeklyGoalType = weeklyGoalType.name,
                 weeklyGoalTarget = weeklyGoalTargetText.toDoubleOrNull()?.coerceAtLeast(0.5) ?: 5.0,
-                aboveGoalExtraHours = aboveGoalExtraHoursText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1.0
+                aboveGoalExtraHours = aboveGoalExtraHoursText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1.0,
+                folderColorArgb = folderColorArgb
               )
               onSave(entity, finalMarkers)
             },
@@ -320,7 +322,9 @@ fun SectionEditorDialog(
                     weeklyGoalTargetText = formatNumberClean(t.weeklyGoalTarget)
                     aboveGoalExtraHoursText = formatNumberClean(t.aboveGoalExtraHours)
                   },
-                  label = { Text(t.name) },
+                  label = {
+                    Text(if (t.key == "studies") "${t.name} (Built-in)" else t.name)
+                  },
                   leadingIcon = {
                     Icon(iconForKey(t.iconKey), contentDescription = null, modifier = Modifier.size(16.dp))
                   },
@@ -367,7 +371,37 @@ fun SectionEditorDialog(
                 )
               }
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("CARD COLOR", style = MaterialTheme.typography.labelSmall, color = extras.mutedInk)
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(2.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+              FolioColorDefaults.folderPalette.forEach { colorVal ->
+                val selected = folderColorArgb == colorVal
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable { folderColorArgb = colorVal }
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .size(34.dp)
+                      .clip(CircleShape)
+                      .background(Color(colorVal.toInt()))
+                      .border(
+                        width = if (selected) 2.5.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.onSurface else extras.hairline,
+                        shape = CircleShape
+                      )
+                  )
+                }
+              }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             Text("ICON", style = MaterialTheme.typography.labelSmall, color = extras.mutedInk)
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
@@ -505,7 +539,7 @@ fun SectionEditorDialog(
                     Text(
                       text = FolioDate.weekdayLetter(dow),
                       style = MaterialTheme.typography.labelLarge,
-                      color = if (on) Color.White else MaterialTheme.colorScheme.onSurface
+                      color = if (on) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurface
                     )
                   }
                 }

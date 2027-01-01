@@ -69,6 +69,15 @@ data class ColorSplitSummary(
     if (totalLoggedOrBreak == 0) 0 else ((count * 100f) / totalLoggedOrBreak).toInt()
 }
 
+data class SundayRecapSummary(
+  val greenDays: Int,
+  val yellowDays: Int,
+  val redDays: Int,
+  val bestSectionName: String?,
+  val bestSectionGreenCount: Int,
+  val totalLogged: Int
+)
+
 /**
  * Widget-ready summary snapshot for a habit section.
  */
@@ -624,6 +633,38 @@ object StreakCalculator {
       restDays = rest,
       breakDays = breakCount,
       totalLoggedOrBreak = total
+    )
+  }
+
+  fun computeSundayRecap(
+    sections: List<SectionAggregate>,
+    todayEpochDay: Long
+  ): SundayRecapSummary {
+    val weekStart = FolioDate.weekStartMonday(todayEpochDay)
+    var green = 0
+    var yellow = 0
+    var red = 0
+    var bestName: String? = null
+    var bestCount = 0
+
+    sections.forEach { agg ->
+      val split = computeColorSplit(agg, weekStart, todayEpochDay, todayEpochDay)
+      green += split.greenTotal
+      yellow += split.yellowDays
+      red += split.redDays
+      if (split.greenTotal > bestCount) {
+        bestCount = split.greenTotal
+        bestName = agg.section.name
+      }
+    }
+
+    return SundayRecapSummary(
+      greenDays = green,
+      yellowDays = yellow,
+      redDays = red,
+      bestSectionName = bestName,
+      bestSectionGreenCount = bestCount,
+      totalLogged = green + yellow + red
     )
   }
 }

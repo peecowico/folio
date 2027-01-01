@@ -20,9 +20,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +52,7 @@ import com.example.ui.theme.folioExtras
 @Composable
 fun DailyWrapUpScreen(
   uiState: FolioUiState,
+  onSaveReflection: (String) -> Unit,
   onDone: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -54,8 +60,14 @@ fun DailyWrapUpScreen(
   val markedToday = uiState.sections.filter { it.logsByDay.containsKey(uiState.todayEpochDay) }
   val totalSections = uiState.sections.size
   val studyMins = uiState.todayStudyMinutesTotal
+  var reflection by remember(uiState.todayEpochDay, uiState.todayReflection) {
+    mutableStateOf(uiState.todayReflection)
+  }
 
-  BackHandler { onDone() }
+  BackHandler {
+    onSaveReflection(reflection)
+    onDone()
+  }
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -259,16 +271,32 @@ fun DailyWrapUpScreen(
         }
       }
 
-      Spacer(modifier = Modifier.height(18.dp))
+      Spacer(modifier = Modifier.height(16.dp))
+      OutlinedTextField(
+        value = reflection,
+        onValueChange = { if (it.length <= 160) reflection = it },
+        label = { Text("One line about today") },
+        placeholder = { Text("How did today go?") },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .testTag("wrap_up_reflection_input")
+      )
+
+      Spacer(modifier = Modifier.height(14.dp))
       Text(
         text = "Nice work checking in with yourself today.",
         style = MaterialTheme.typography.bodySmall,
         color = extras.mutedInk,
         textAlign = TextAlign.Center
       )
-      Spacer(modifier = Modifier.height(16.dp))
+      Spacer(modifier = Modifier.height(14.dp))
       Button(
-        onClick = onDone,
+        onClick = {
+          onSaveReflection(reflection)
+          onDone()
+        },
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
           .fillMaxWidth()

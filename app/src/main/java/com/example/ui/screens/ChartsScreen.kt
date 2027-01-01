@@ -80,7 +80,7 @@ fun ChartsScreen(
           color = extras.cardSurface,
           modifier = Modifier
             .fillMaxWidth()
-            .border(1.5.dp, extras.hairline, RoundedCornerShape(22.dp))
+            .border(1.dp, extras.hairline, RoundedCornerShape(22.dp))
         ) {
           Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Nothing charted yet", style = MaterialTheme.typography.headlineSmall)

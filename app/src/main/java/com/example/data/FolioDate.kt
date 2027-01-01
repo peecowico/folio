@@ -168,6 +168,29 @@ object FolioDate {
 
   fun formatFullDay(epochDay: Long): String = fromEpochDay(epochDay).formatFull()
 
+  fun formatOrdinal(day: Int): String {
+    val mod100 = day % 100
+    val suffix = when {
+      mod100 in 11..13 -> "th"
+      day % 10 == 1 -> "st"
+      day % 10 == 2 -> "nd"
+      day % 10 == 3 -> "rd"
+      else -> "th"
+    }
+    return "$day$suffix"
+  }
+
+  fun formatSoftEstimate(targetEpochDay: Long, todayEpochDay: Long): String {
+    val target = fromEpochDay(targetEpochDay)
+    val today = fromEpochDay(todayEpochDay)
+    val ordinal = formatOrdinal(target.day)
+    return if (target.month == today.month && target.year == today.year) {
+      "probably around the $ordinal"
+    } else {
+      "probably around the $ordinal of ${monthName(target.month)}"
+    }
+  }
+
   fun toMillisUtc(epochDay: Long): Long = epochDay * 86_400_000L
 
   fun fromMillisUtc(millis: Long): Long = floor(millis / 86_400_000.0).toLong()

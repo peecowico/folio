@@ -10,6 +10,7 @@ data class FolioDataBundle(
   val breaks: List<BreakWithTargets>,
   val studySessions: List<StudySessionEntity>,
   val periodLogs: List<PeriodLogEntity>,
+  val reflectionsByDay: Map<Long, String> = emptyMap(),
   val prefs: FolioPrefsState
 )
 
@@ -32,9 +33,12 @@ class FolioRepository(
     combine(
       dao.observeAllStudySessions(),
       dao.observePeriodLogs(),
+      dao.observeDailyReflections(),
       preferences.prefsFlow
-    ) { studySessions, periodLogs, prefs -> Triple(studySessions, periodLogs, prefs) }
-  ) { (sections, markers, logs), (breaks, refs, badges), (studySessions, periodLogs, prefs) ->
+    ) { studySessions, periodLogs, reflections, prefs ->
+      Quad(studySessions, periodLogs, reflections, prefs)
+    }
+  ) { (sections, markers, logs), (breaks, refs, badges), (studySessions, periodLogs, reflections, prefs) ->
     val refsByBreak = refs.groupBy({ it.breakId }, { it.sectionId })
       .mapValues { it.value.toSet() }
     val breaksWithTargets = breaks.map { bp ->
@@ -69,6 +73,7 @@ class FolioRepository(
       breaks = breaksWithTargets,
       studySessions = studySessions,
       periodLogs = periodLogs,
+      reflectionsByDay = reflections.associate { it.epochDay to it.text },
       prefs = prefs
     )
   }
@@ -123,6 +128,10 @@ class FolioRepository(
       preferences.setActiveSectionId(sectionId)
     }
     return sectionId
+  }
+
+  suspend fun updateSectionColor(sectionId: Long, colorArgb: Long) {
+    dao.updateSectionColor(sectionId, colorArgb)
   }
 
   suspend fun deleteSection(sectionId: Long) {
@@ -186,6 +195,55 @@ class FolioRepository(
     dao.deletePeriodLog(epochDay)
   }
 
+  suspend fun saveDailyReflection(epochDay: Long, text: String) {
+    val clean = text.trim()
+    if (clean.isEmpty()) {
+      dao.deleteDailyReflection(epochDay)
+    } else {
+      dao.upsertDailyReflection(
+        DailyReflectionEntity(
+          epochDay = epochDay,
+          text = clean,
+          updatedAt = System.currentTimeMillis()
+        )
+      )
+    }
+  }
+
+  suspend fun exportHabitsCsv(): String {
+    val sections = dao.getSectionsSnapshot().associateBy { it.id }
+    val markers = dao.getMarkersSnapshot().associateBy { it.id }
+    val logs = dao.getLogsSnapshot().sortedWith(compareBy({ it.epochDay }, { it.sectionId }))
+    val reflections = dao.getDailyReflectionsSnapshot().associate { it.epochDay to it.text }
+
+    val sb = StringBuilder()
+    sb.appendLine("Date,Section,Category,Status,Color,Amount,Unit,Reflection")
+    logs.forEach { log ->
+      val sec = sections[log.sectionId] ?: return@forEach
+      val marker = markers[log.markerId]
+      val iso = FolioDate.fromEpochDay(log.epochDay).formatIso()
+      val colorHex = marker?.let { String.format("#%06X", (it.colorArgb and 0xFFFFFFL).toInt()) } ?: ""
+      val amount = log.numericValue?.let {
+        if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+      } ?: ""
+      val reflection = reflections[log.epochDay] ?: ""
+      sb.append(csvCell(iso)).append(',')
+      sb.append(csvCell(sec.name)).append(',')
+      sb.append(csvCell(sec.category)).append(',')
+      sb.append(csvCell(marker?.label ?: "")).append(',')
+      sb.append(csvCell(colorHex)).append(',')
+      sb.append(csvCell(amount)).append(',')
+      sb.append(csvCell(sec.unitLabel)).append(',')
+      sb.appendLine(csvCell(reflection))
+    }
+    return sb.toString()
+  }
+
+  private fun csvCell(raw: String): String {
+    val needsQuotes = raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')
+    return if (needsQuotes) "\"${raw.replace("\"", "\"\"")}\"" else raw
+  }
+
   suspend fun saveBreak(period: BreakPeriodEntity, targetSectionIds: List<Long>): Long =
     dao.saveBreakWithSections(period, targetSectionIds)
 
@@ -210,7 +268,7 @@ class FolioRepository(
           it.littleThreshold, it.scheduleType, it.weekdaysMask,
           it.timesPerWeekTarget, it.countdownDateEpochDay, it.countdownLabel,
           it.createdDateEpochDay, it.weeklyGoalType, it.weeklyGoalTarget,
-          it.aboveGoalExtraHours
+          it.aboveGoalExtraHours, it.folderColorArgb
         )
       },
       markers = dao.getMarkersSnapshot().map {
@@ -239,6 +297,9 @@ class FolioRepository(
       },
       periodLogs = dao.getPeriodLogsSnapshot().map {
         BackupPeriodLog(it.epochDay, it.flow, it.cramps, it.mood, it.note, it.updatedAt)
+      },
+      dailyReflections = dao.getDailyReflectionsSnapshot().map {
+        BackupDailyReflection(it.epochDay, it.text, it.updatedAt)
       }
     )
     return BackupManager.encode(payload)
@@ -253,7 +314,7 @@ class FolioRepository(
           it.littleThreshold, it.scheduleType, it.weekdaysMask,
           it.timesPerWeekTarget, it.countdownDateEpochDay, it.countdownLabel,
           it.createdDateEpochDay, it.weeklyGoalType, it.weeklyGoalTarget,
-          it.aboveGoalExtraHours
+          it.aboveGoalExtraHours, it.folderColorArgb
         )
       },
       markers = payload.markers.map {
@@ -282,6 +343,9 @@ class FolioRepository(
       },
       periodLogs = payload.periodLogs.map {
         PeriodLogEntity(it.epochDay, it.flow, it.cramps, it.mood, it.note, it.updatedAt)
+      },
+      dailyReflections = payload.dailyReflections.map {
+        DailyReflectionEntity(it.epochDay, it.text, it.updatedAt)
       }
     )
 
@@ -296,3 +360,5 @@ class FolioRepository(
     )
   }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BackupManager
 import com.example.data.BreakPeriodEntity
+import com.example.data.BuiltInRole
 import com.example.data.DarkSurfaceTone
 import com.example.data.FolioBackupPayload
 import com.example.data.FolioColorDefaults
@@ -14,6 +15,7 @@ import com.example.data.FolioDate
 import com.example.data.FolioPreferences
 import com.example.data.FolioPrefsState
 import com.example.data.FolioRepository
+import com.example.data.FolioTemplates
 import com.example.data.HabitLogEntity
 import com.example.data.HabitSectionEntity
 import com.example.data.MarkerDraft
@@ -28,8 +30,10 @@ import com.example.domain.PeriodPrediction
 import com.example.domain.PeriodPredictor
 import com.example.domain.SectionAggregate
 import com.example.domain.StreakCalculator
+import com.example.domain.SundayRecapSummary
 import com.example.domain.WeeklyGoalProgress
 import com.example.health.HealthConnectManager
+import com.example.notifications.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,8 +81,12 @@ data class FolioUiState(
   val statusMessage: String? = null,
   val healthSyncStatus: String? = null,
   val isQuickFlowActive: Boolean = false,
-  val dailyWrapUpVisible: Boolean = false
+  val dailyWrapUpVisible: Boolean = false,
+  val sundayRecap: SundayRecapSummary? = null,
+  val reflectionsByDay: Map<Long, String> = emptyMap()
 ) {
+  val todayReflection: String
+    get() = reflectionsByDay[todayEpochDay] ?: ""
   val categories: List<String>
     get() = listOf("All") + sections.map { it.section.category.trim() }
       .filter { it.isNotEmpty() }
@@ -121,6 +129,9 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
   private val _localSelectedSectionId = MutableStateFlow(-1L)
   private val _isQuickFlowActive = MutableStateFlow(false)
   private val _dailyWrapUpVisible = MutableStateFlow(false)
+  private val _sundayRecap = MutableStateFlow<SundayRecapSummary?>(null)
+  private val _didCheckSundayThisLaunch = MutableStateFlow(false)
+  private val _didAttemptSeedDefaultStudy = MutableStateFlow(false)
 
   private data class TransientState(
     val category: String,
@@ -134,7 +145,8 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     val statusMessage: String?,
     val healthSyncStatus: String?,
     val isQuickFlowActive: Boolean,
-    val dailyWrapUpVisible: Boolean
+    val dailyWrapUpVisible: Boolean,
+    val sundayRecap: SundayRecapSummary?
   )
 
   private val transientFlow = combine(
@@ -144,8 +156,8 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     combine(_dayMarkRequest, _celebration, _bubbleAlert, _pendingRestore, _statusMessage) { dm, cel, ba, pr, sm ->
       listOf<Any?>(dm, cel, ba, pr, sm)
     },
-    combine(_healthSyncStatus, _isQuickFlowActive, _dailyWrapUpVisible) { hs, qf, wrap ->
-      listOf<Any?>(hs, qf, wrap)
+    combine(_healthSyncStatus, _isQuickFlowActive, _dailyWrapUpVisible, _sundayRecap) { hs, qf, wrap, rec ->
+      listOf<Any?>(hs, qf, wrap, rec)
     }
   ) { a, b, c ->
     @Suppress("UNCHECKED_CAST")
@@ -161,7 +173,8 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       statusMessage = b[4] as String?,
       healthSyncStatus = c[0] as String?,
       isQuickFlowActive = c[1] as Boolean,
-      dailyWrapUpVisible = c[2] as Boolean
+      dailyWrapUpVisible = c[2] as Boolean,
+      sundayRecap = c[3] as SundayRecapSummary?
     )
   }
 
@@ -181,6 +194,16 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       bundle.sections.any { it.section.category.equals(t.category, ignoreCase = true) }
     ) t.category else "All"
 
+    // Automatically seed the built-in Studies template once on a fresh install
+    if (!_didAttemptSeedDefaultStudy.value && !bundle.prefs.hasSeededDefaultStudy) {
+      _didAttemptSeedDefaultStudy.value = true
+      if (bundle.sections.isEmpty()) {
+        seedBuiltInStudyInternal()
+      } else {
+        viewModelScope.launch { repository.preferences.setDefaultStudySeeded(true) }
+      }
+    }
+
     // Check missed yesterday once per launch after data & onboarding load
     if (!_didCheckMissedThisLaunch.value && bundle.prefs.hasSeenMascotIntro && bundle.sections.isNotEmpty()) {
       _didCheckMissedThisLaunch.value = true
@@ -191,6 +214,20 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         if (unmarked.isNotEmpty()) {
           _missedQueue.value = unmarked
           _missedPromptTotal.value = unmarked.size
+        }
+      }
+    }
+
+    // Check Sunday weekly recap once per Sunday when reminders setting is on
+    if (!_didCheckSundayThisLaunch.value && bundle.prefs.hasSeenMascotIntro && bundle.sections.isNotEmpty()) {
+      _didCheckSundayThisLaunch.value = true
+      if (bundle.prefs.remindersEnabled &&
+        FolioDate.dayOfWeek(today) == 7 &&
+        bundle.prefs.lastSundayRecapEpochDay != today
+      ) {
+        val recap = StreakCalculator.computeSundayRecap(bundle.sections, today)
+        if (recap.totalLogged > 0) {
+          _sundayRecap.value = recap
         }
       }
     }
@@ -232,7 +269,9 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
       statusMessage = t.statusMessage,
       healthSyncStatus = t.healthSyncStatus,
       isQuickFlowActive = t.isQuickFlowActive,
-      dailyWrapUpVisible = t.dailyWrapUpVisible
+      dailyWrapUpVisible = t.dailyWrapUpVisible,
+      sundayRecap = t.sundayRecap,
+      reflectionsByDay = bundle.reflectionsByDay
     )
   }.stateIn(
     scope = viewModelScope,
@@ -243,6 +282,71 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
   fun completeOnboarding(username: String) {
     viewModelScope.launch {
       repository.preferences.completeOnboarding(username)
+    }
+  }
+
+  private fun seedBuiltInStudyInternal() {
+    val studyTemplate = FolioTemplates.all.firstOrNull { it.key == "studies" } ?: return
+    viewModelScope.launch {
+      val section = HabitSectionEntity(
+        name = studyTemplate.name,
+        iconKey = studyTemplate.iconKey,
+        category = studyTemplate.category,
+        habitType = studyTemplate.habitType.name,
+        unitLabel = studyTemplate.unitLabel,
+        dailyTarget = studyTemplate.dailyTarget,
+        aboveGoalTarget = studyTemplate.aboveGoalTarget,
+        littleThreshold = studyTemplate.littleThreshold,
+        scheduleType = studyTemplate.scheduleType.name,
+        weekdaysMask = studyTemplate.weekdaysMask,
+        timesPerWeekTarget = studyTemplate.timesPerWeekTarget,
+        createdDateEpochDay = FolioDate.today(),
+        weeklyGoalType = studyTemplate.weeklyGoalType.name,
+        weeklyGoalTarget = studyTemplate.weeklyGoalTarget,
+        aboveGoalExtraHours = studyTemplate.aboveGoalExtraHours
+      )
+      val markers = FolioTemplates.defaultMarkerDrafts(
+        habitType = studyTemplate.habitType,
+        dailyTarget = studyTemplate.dailyTarget,
+        aboveGoalTarget = studyTemplate.aboveGoalTarget,
+        littleThreshold = studyTemplate.littleThreshold
+      )
+      repository.saveSectionWithMarkers(section, markers)
+      repository.preferences.setDefaultStudySeeded(true)
+    }
+  }
+
+  fun addBuiltInStudySection() {
+    val studyTemplate = FolioTemplates.all.firstOrNull { it.key == "studies" } ?: return
+    viewModelScope.launch {
+      val section = HabitSectionEntity(
+        name = studyTemplate.name,
+        iconKey = studyTemplate.iconKey,
+        category = studyTemplate.category,
+        habitType = studyTemplate.habitType.name,
+        unitLabel = studyTemplate.unitLabel,
+        dailyTarget = studyTemplate.dailyTarget,
+        aboveGoalTarget = studyTemplate.aboveGoalTarget,
+        littleThreshold = studyTemplate.littleThreshold,
+        scheduleType = studyTemplate.scheduleType.name,
+        weekdaysMask = studyTemplate.weekdaysMask,
+        timesPerWeekTarget = studyTemplate.timesPerWeekTarget,
+        createdDateEpochDay = FolioDate.today(),
+        weeklyGoalType = studyTemplate.weeklyGoalType.name,
+        weeklyGoalTarget = studyTemplate.weeklyGoalTarget,
+        aboveGoalExtraHours = studyTemplate.aboveGoalExtraHours
+      )
+      val markers = FolioTemplates.defaultMarkerDrafts(
+        habitType = studyTemplate.habitType,
+        dailyTarget = studyTemplate.dailyTarget,
+        aboveGoalTarget = studyTemplate.aboveGoalTarget,
+        littleThreshold = studyTemplate.littleThreshold
+      )
+      val newId = repository.saveSectionWithMarkers(section, markers)
+      repository.preferences.setDefaultStudySeeded(true)
+      _localSelectedSectionId.value = newId
+      repository.preferences.setActiveSectionId(newId)
+      _statusMessage.value = "Built-in Study section added"
     }
   }
 
@@ -287,6 +391,56 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
   fun setStudyAllowedApps(packages: Set<String>) {
     viewModelScope.launch {
       repository.preferences.setStudyAllowedApps(packages)
+    }
+  }
+
+  fun setRemindersEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.preferences.setRemindersEnabled(enabled)
+      ReminderScheduler.syncSchedule(getApplication(), enabled)
+      _statusMessage.value = if (enabled) "Reminders & Sunday recap on" else "Reminders turned off"
+    }
+  }
+
+  fun dismissSundayRecap() {
+    _sundayRecap.value = null
+    viewModelScope.launch {
+      repository.preferences.setLastSundayRecapEpochDay(FolioDate.today())
+    }
+  }
+
+  fun previewSundayRecapDialog() {
+    val today = FolioDate.today()
+    val recap = StreakCalculator.computeSundayRecap(uiState.value.sections, today)
+    _sundayRecap.value = recap
+  }
+
+  fun saveDailyReflection(epochDay: Long, text: String) {
+    viewModelScope.launch {
+      repository.saveDailyReflection(epochDay, text)
+    }
+  }
+
+  /**
+   * Fast one-tap status cycle for today:
+   * Unmarked -> Green (Done) -> Yellow (Little) -> Red (Missed) -> Unmarked.
+   */
+  fun cycleTodayStatus(sectionId: Long) {
+    val agg = uiState.value.sections.find { it.section.id == sectionId } ?: return
+    val today = FolioDate.today()
+    val ordered = listOfNotNull(
+      agg.markers.firstOrNull { it.roleEnum == BuiltInRole.DONE },
+      agg.markers.firstOrNull { it.roleEnum == BuiltInRole.LITTLE },
+      agg.markers.firstOrNull { it.roleEnum == BuiltInRole.MISSED }
+    ).ifEmpty { agg.markers.take(3) }
+    if (ordered.isEmpty()) return
+
+    val currentMarkerId = agg.logsByDay[today]?.markerId
+    val currentIndex = ordered.indexOfFirst { it.id == currentMarkerId }
+    when {
+      currentIndex == -1 -> markDay(sectionId, today, ordered[0].id, null)
+      currentIndex < ordered.lastIndex -> markDay(sectionId, today, ordered[currentIndex + 1].id, null)
+      else -> clearDayMark(sectionId, today)
     }
   }
 
@@ -571,6 +725,12 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
     _bubbleAlert.value = null
   }
 
+  fun updateSectionColor(sectionId: Long, colorArgb: Long) {
+    viewModelScope.launch {
+      repository.updateSectionColor(sectionId, colorArgb)
+    }
+  }
+
   fun saveSection(
     section: HabitSectionEntity,
     markers: List<MarkerDraft>,
@@ -628,6 +788,8 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   suspend fun buildBackupJson(): String = repository.exportBackupJson()
+
+  suspend fun buildCsvExport(): String = repository.exportHabitsCsv()
 
   fun prepareRestoreFromJson(json: String) {
     BackupManager.decode(json)

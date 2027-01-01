@@ -28,7 +28,10 @@ data class FolioPrefsState(
   val periodTrackerEnabled: Boolean = false,
   val healthConnectAutoSync: Boolean = true,
   val studyAllowedApps: Set<String> = emptySet(),
-  val lastHealthSyncMillis: Long = 0L
+  val lastHealthSyncMillis: Long = 0L,
+  val remindersEnabled: Boolean = true,
+  val lastSundayRecapEpochDay: Long = -1L,
+  val hasSeededDefaultStudy: Boolean = false
 )
 
 class FolioPreferences(private val context: Context) {
@@ -45,6 +48,9 @@ class FolioPreferences(private val context: Context) {
     val HEALTH_AUTO_SYNC = booleanPreferencesKey("health_connect_auto_sync")
     val STUDY_ALLOWED_APPS = stringSetPreferencesKey("study_allowed_apps")
     val LAST_HEALTH_SYNC = longPreferencesKey("last_health_sync_millis")
+    val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
+    val LAST_SUNDAY_RECAP = longPreferencesKey("last_sunday_recap_epoch_day")
+    val SEEDED_DEFAULT_STUDY = booleanPreferencesKey("has_seeded_default_study")
   }
 
   val prefsFlow: Flow<FolioPrefsState> = context.folioDataStore.data.map { p ->
@@ -63,7 +69,10 @@ class FolioPreferences(private val context: Context) {
       periodTrackerEnabled = p[Keys.PERIOD_TRACKER_ENABLED] ?: false,
       healthConnectAutoSync = p[Keys.HEALTH_AUTO_SYNC] ?: true,
       studyAllowedApps = p[Keys.STUDY_ALLOWED_APPS] ?: emptySet(),
-      lastHealthSyncMillis = p[Keys.LAST_HEALTH_SYNC] ?: 0L
+      lastHealthSyncMillis = p[Keys.LAST_HEALTH_SYNC] ?: 0L,
+      remindersEnabled = p[Keys.REMINDERS_ENABLED] ?: true,
+      lastSundayRecapEpochDay = p[Keys.LAST_SUNDAY_RECAP] ?: -1L,
+      hasSeededDefaultStudy = p[Keys.SEEDED_DEFAULT_STUDY] ?: false
     )
   }
 
@@ -114,6 +123,18 @@ class FolioPreferences(private val context: Context) {
 
   suspend fun setLastHealthSyncMillis(millis: Long) {
     context.folioDataStore.edit { it[Keys.LAST_HEALTH_SYNC] = millis }
+  }
+
+  suspend fun setRemindersEnabled(enabled: Boolean) {
+    context.folioDataStore.edit { it[Keys.REMINDERS_ENABLED] = enabled }
+  }
+
+  suspend fun setLastSundayRecapEpochDay(epochDay: Long) {
+    context.folioDataStore.edit { it[Keys.LAST_SUNDAY_RECAP] = epochDay }
+  }
+
+  suspend fun setDefaultStudySeeded(seeded: Boolean = true) {
+    context.folioDataStore.edit { it[Keys.SEEDED_DEFAULT_STUDY] = seeded }
   }
 
   suspend fun restorePrefs(

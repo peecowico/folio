@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,6 +70,7 @@ fun MonthViewScreen(
   onDayClick: (Long) -> Unit,
   onEdit: () -> Unit,
   onDelete: () -> Unit,
+  onOpenStudyMode: ((Long) -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   BackHandler(onBack = onBack)
@@ -130,6 +135,35 @@ fun MonthViewScreen(
 
       Column(modifier = Modifier.padding(horizontal = 6.dp)) {
         RetroDisplayHeading(text = aggregate.section.name, fontSize = 28.sp)
+
+        if (aggregate.section.isStudySection && onOpenStudyMode != null) {
+          val todayMins = aggregate.studyMinutesOnDay(todayEpochDay)
+          val timeBadge = if (todayMins > 0) {
+            val formatted = if (todayMins >= 60) "${todayMins / 60}h ${todayMins % 60}m" else "${todayMins}m"
+            "  ·  $formatted today"
+          } else ""
+          Spacer(modifier = Modifier.height(12.dp))
+          Button(
+            onClick = { onOpenStudyMode(aggregate.section.id) },
+            shape = CircleShape,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(50.dp)
+              .testTag("month_start_study_timer_button")
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Timer,
+              contentDescription = null,
+              modifier = Modifier.size(19.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Start Study Timer$timeBadge",
+              fontWeight = FontWeight.SemiBold
+            )
+          }
+        }
+
         Spacer(modifier = Modifier.height(14.dp))
 
         // Calendar Card
@@ -138,7 +172,7 @@ fun MonthViewScreen(
           color = extras.cardSurface,
           modifier = Modifier
             .fillMaxWidth()
-            .border(1.5.dp, extras.hairline, RoundedCornerShape(22.dp))
+            .border(1.dp, extras.hairline, RoundedCornerShape(22.dp))
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -189,6 +223,14 @@ fun MonthViewScreen(
               }
             }
 
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = "Tap any day to log or change its color",
+              style = MaterialTheme.typography.labelSmall,
+              color = extras.mutedInk,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth()
+            )
             Spacer(modifier = Modifier.height(10.dp))
 
             // Weekday header row
@@ -245,6 +287,7 @@ fun MonthViewScreen(
                           shape = RoundedCornerShape(10.dp)
                         )
                         .clickable { onDayClick(epochDay) }
+                        .testTag("month_day_$dayNum")
                     ) {
                       Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (marker != null) {

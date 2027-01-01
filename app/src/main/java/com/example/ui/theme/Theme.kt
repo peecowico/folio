@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -9,9 +10,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.example.data.DarkSurfaceTone
 import com.example.data.ThemeMode
 
@@ -68,9 +72,9 @@ private val SoftNavyExtras = FolioExtras(
   gridLine = NavyGrid,
   hairline = NavyBorder,
   mutedInk = DarkMuted,
-  heroSurface = Color(0xFF28344B),
+  heroSurface = Color(0xFF1F2736),
   heroInk = DarkInk,
-  heroMuted = Color(0xFFBDC5D6),
+  heroMuted = Color(0xFFB4BFCE),
   folderTabs = listOf(
     DarkFolderGreen,
     DarkFolderYellow,
@@ -82,7 +86,7 @@ private val SoftNavyExtras = FolioExtras(
   accentPrimary = DarkCobalt,
   accentSecondary = DarkEmerald,
   accentWarm = DarkMarigold,
-  navPillSurface = Color(0xFF263147),
+  navPillSurface = Color(0xFF202836),
   navPillActive = DarkInk,
   navPillActiveInk = NavyBg
 )
@@ -94,9 +98,9 @@ private val CharcoalBlueExtras = FolioExtras(
   gridLine = CharcoalBlueGrid,
   hairline = CharcoalBlueBorder,
   mutedInk = DarkMuted,
-  heroSurface = Color(0xFF2F3847),
+  heroSurface = Color(0xFF252B33),
   heroInk = DarkInk,
-  heroMuted = Color(0xFFC2C7D1),
+  heroMuted = Color(0xFFB8C0CB),
   folderTabs = listOf(
     DarkFolderGreen,
     DarkFolderYellow,
@@ -108,7 +112,7 @@ private val CharcoalBlueExtras = FolioExtras(
   accentPrimary = DarkCobalt,
   accentSecondary = DarkEmerald,
   accentWarm = DarkMarigold,
-  navPillSurface = Color(0xFF2C3442),
+  navPillSurface = Color(0xFF232830),
   navPillActive = DarkInk,
   navPillActiveInk = CharcoalBlueBg
 )
@@ -157,7 +161,7 @@ private val SoftNavyScheme = darkColorScheme(
   onSurfaceVariant = DarkMuted,
   outline = NavyBorder,
   outlineVariant = NavyGrid,
-  error = Color(0xFFF0807A),
+  error = Color(0xFFF28B82),
   onError = Color(0xFF3A1210)
 )
 
@@ -168,7 +172,7 @@ private val CharcoalBlueScheme = darkColorScheme(
   onPrimaryContainer = DarkInk,
   secondary = DarkEmerald,
   onSecondary = Color(0xFF082417),
-  secondaryContainer = Color(0xFF234034),
+  secondaryContainer = Color(0xFF203A2F),
   onSecondaryContainer = DarkInk,
   tertiary = DarkMarigold,
   onTertiary = Color(0xFF2B2002),
@@ -180,7 +184,7 @@ private val CharcoalBlueScheme = darkColorScheme(
   onSurfaceVariant = DarkMuted,
   outline = CharcoalBlueBorder,
   outlineVariant = CharcoalBlueGrid,
-  error = Color(0xFFF0807A),
+  error = Color(0xFFF28B82),
   onError = Color(0xFF3A1210)
 )
 
@@ -211,6 +215,16 @@ fun FolioTheme(
     !useDark -> LightExtras
     darkSurfaceTone == DarkSurfaceTone.SOFT_NAVY -> SoftNavyExtras
     else -> CharcoalBlueExtras
+  }
+
+  val view = LocalView.current
+  if (!view.isInEditMode) {
+    SideEffect {
+      val window = (view.context as? Activity)?.window ?: return@SideEffect
+      val controller = WindowCompat.getInsetsController(window, view)
+      controller.isAppearanceLightStatusBars = !useDark
+      controller.isAppearanceLightNavigationBars = !useDark
+    }
   }
 
   CompositionLocalProvider(LocalFolioExtras provides extras) {

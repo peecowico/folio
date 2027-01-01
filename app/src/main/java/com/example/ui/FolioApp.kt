@@ -66,13 +66,18 @@ import com.example.data.FolioDate
 import com.example.data.SectionTemplate
 import com.example.domain.BreakWithTargets
 import com.example.domain.SectionAggregate
+import com.example.notifications.ReminderScheduler
+import com.example.study.StudySessionController
 import com.example.ui.components.BubbleAlertDialog
 import com.example.ui.components.DayMarkDialog
 import com.example.ui.components.FirstLaunchIntroDialog
+import com.example.ui.components.FolioPermissionsCheck
 import com.example.ui.components.MilestoneCelebrationDialog
 import com.example.ui.components.MissedDayMiniDialog
+import com.example.ui.components.NewSectionPermissionsDialog
 import com.example.ui.components.PaperBackground
 import com.example.ui.components.RestoreConfirmDialog
+import com.example.ui.components.SundayWeeklyRecapDialog
 import com.example.ui.screens.BreakEditorDialog
 import com.example.ui.screens.ChartsScreen
 import com.example.ui.screens.DailyWrapUpScreen
@@ -117,8 +122,20 @@ fun FolioApp(viewModel: FolioViewModel) {
   var showPeriodTracker by remember { mutableStateOf(false) }
 
   var showSectionEditor by remember { mutableStateOf(false) }
+  var showNewSectionPermPrompt by remember { mutableStateOf(false) }
   var editingSection by remember { mutableStateOf<SectionAggregate?>(null) }
   var editorTemplate by remember { mutableStateOf<SectionTemplate?>(null) }
+
+  val openNewSectionWithPerms: (SectionTemplate?) -> Unit = { template ->
+    editingSection = null
+    editorTemplate = template
+    showSectionEditor = true
+    scope.launch {
+      if (!FolioPermissionsCheck.hasAllNeededPermissions(context)) {
+        showNewSectionPermPrompt = true
+      }
+    }
+  }
 
   var showReorderDialog by remember { mutableStateOf(false) }
   var showBreakEditor by remember { mutableStateOf(false) }
@@ -159,6 +176,30 @@ fun FolioApp(viewModel: FolioViewModel) {
     }
   }
 
+  val csvExportLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("text/csv")
+  ) { uri ->
+    if (uri != null) {
+      scope.launch {
+        runCatching {
+          val csv = viewModel.buildCsvExport()
+          withContext(Dispatchers.IO) {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+              out.write(csv.toByteArray(Charsets.UTF_8))
+            } ?: throw IllegalStateException("Could not open output file.")
+          }
+        }.onSuccess {
+          snackbarHostState.showSnackbar("CSV exported")
+        }.onFailure { err ->
+          viewModel.showBubbleWarning(
+            "Export failed",
+            err.message ?: "Could not save your CSV file."
+          )
+        }
+      }
+    }
+  }
+
   val importLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.OpenDocument()
   ) { uri ->
@@ -185,6 +226,19 @@ fun FolioApp(viewModel: FolioViewModel) {
     val msg = uiState.statusMessage ?: return@LaunchedEffect
     snackbarHostState.showSnackbar(msg)
     viewModel.clearStatusMessage()
+  }
+
+  LaunchedEffect(uiState.isLoaded, uiState.prefs.remindersEnabled) {
+    if (uiState.isLoaded) {
+      ReminderScheduler.syncSchedule(context, uiState.prefs.remindersEnabled)
+    }
+  }
+
+  val studyRuntime by StudySessionController.state.collectAsStateWithLifecycle()
+  LaunchedEffect(studyRuntime.isActive, studyRuntime.sectionId) {
+    if (studyRuntime.isActive && studyRuntime.sectionId > 0L && studyModeSectionId == null) {
+      studyModeSectionId = studyRuntime.sectionId
+    }
   }
 
   val confirmDeleteSection: (SectionAggregate, (() -> Unit)?) -> Unit = { agg, onAfter ->
@@ -281,6 +335,9 @@ fun FolioApp(viewModel: FolioViewModel) {
                 uiState.dailyWrapUpVisible -> {
                   DailyWrapUpScreen(
                     uiState = uiState,
+                    onSaveReflection = { text ->
+                      viewModel.saveDailyReflection(uiState.todayEpochDay, text)
+                    },
                     onDone = viewModel::dismissDailyWrapUp
                   )
                 }
@@ -348,7 +405,8 @@ fun FolioApp(viewModel: FolioViewModel) {
                       confirmDeleteSection(monthAggregate) {
                         monthViewSectionId = null
                       }
-                    }
+                    },
+                    onOpenStudyMode = { id -> studyModeSectionId = id }
                   )
                 }
 
@@ -361,6 +419,13 @@ fun FolioApp(viewModel: FolioViewModel) {
                         onDeleteCategory = confirmDeleteCategory,
                         onSelectSection = viewModel::selectSection,
                         onDeleteSection = { agg -> confirmDeleteSection(agg, null) },
+                        onChangeSectionColor = viewModel::updateSectionColor,
+                        onMarkToday = { secId, markerId ->
+                          viewModel.markDay(secId, uiState.todayEpochDay, markerId, null)
+                        },
+                        onClearToday = { secId ->
+                          viewModel.clearDayMark(secId, uiState.todayEpochDay)
+                        },
                         onOpenDayMark = viewModel::openDayMarkDialog,
                         onOpenMonthView = { monthViewSectionId = it },
                         onEditSection = { id ->
@@ -368,20 +433,13 @@ fun FolioApp(viewModel: FolioViewModel) {
                           editorTemplate = null
                           showSectionEditor = true
                         },
-                        onAddCustomSection = {
-                          editingSection = null
-                          editorTemplate = null
-                          showSectionEditor = true
-                        },
-                        onStartFromTemplate = { template ->
-                          editingSection = null
-                          editorTemplate = template
-                          showSectionEditor = true
-                        },
+                        onAddCustomSection = { openNewSectionWithPerms(null) },
+                        onStartFromTemplate = { template -> openNewSectionWithPerms(template) },
                         onOpenReorder = { showReorderDialog = true },
                         onStartQuickFlow = viewModel::startQuickFlow,
                         onOpenDailyWrapUp = viewModel::openDailyWrapUp,
                         onOpenStudyMode = { id -> studyModeSectionId = id },
+                        onAddBuiltInStudy = viewModel::addBuiltInStudySection,
                         onOpenPeriodTracker = { showPeriodTracker = true }
                       )
 
@@ -406,6 +464,15 @@ fun FolioApp(viewModel: FolioViewModel) {
                         onOpenPeriodTracker = { showPeriodTracker = true },
                         onHealthAutoSyncToggle = viewModel::setHealthConnectAutoSync,
                         onSyncHealthNow = { viewModel.syncHealthConnect(context) },
+                        onRemindersToggle = viewModel::setRemindersEnabled,
+                        onPreview9pmNotification = {
+                          ReminderScheduler.triggerPreview9pm(context)
+                          scope.launch { snackbarHostState.showSnackbar("Sent 9 p.m. preview") }
+                        },
+                        onPreviewSundayRecap = {
+                          ReminderScheduler.triggerPreviewSundayRecap(context)
+                          viewModel.previewSundayRecapDialog()
+                        },
                         onAddBreak = {
                           editingBreak = null
                           showBreakEditor = true
@@ -429,6 +496,10 @@ fun FolioApp(viewModel: FolioViewModel) {
                         },
                         onImportBackup = {
                           importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onExportCsv = {
+                          val stamp = FolioDate.fromEpochDay(FolioDate.today()).formatIso()
+                          csvExportLauncher.launch("folio-habits-$stamp.csv")
                         }
                       )
                     }
@@ -514,6 +585,31 @@ fun FolioApp(viewModel: FolioViewModel) {
       )
     }
 
+    // Sunday weekly recap dialog from the bubble mascot
+    val shouldShowSundayRecap = uiState.isLoaded &&
+      uiState.prefs.hasSeenMascotIntro &&
+      uiState.sundayRecap != null &&
+      !shouldShowMissed &&
+      uiState.dayMarkRequest == null &&
+      uiState.celebration == null &&
+      uiState.bubbleAlert == null &&
+      !uiState.isQuickFlowActive &&
+      !uiState.dailyWrapUpVisible &&
+      studyModeSectionId == null &&
+      !showSectionEditor &&
+      !showBreakEditor &&
+      !showReorderDialog &&
+      uiState.pendingRestore == null
+
+    if (shouldShowSundayRecap) {
+      uiState.sundayRecap?.let { recap ->
+        SundayWeeklyRecapDialog(
+          recap = recap,
+          onDismiss = viewModel::dismissSundayRecap
+        )
+      }
+    }
+
     // Section Add / Edit sheet with visible delete icon
     if (showSectionEditor) {
       val currentEditing = editingSection
@@ -544,6 +640,14 @@ fun FolioApp(viewModel: FolioViewModel) {
         onValidationError = { title, message ->
           viewModel.showBubbleWarning(title, message)
         }
+      )
+    }
+
+    // Ask for all needed permissions when opening a new section (non-blocking)
+    if (showNewSectionPermPrompt) {
+      NewSectionPermissionsDialog(
+        onDismiss = { showNewSectionPermPrompt = false },
+        onHealthGranted = { viewModel.syncHealthConnect(context, silentIfUnavailable = true) }
       )
     }
 

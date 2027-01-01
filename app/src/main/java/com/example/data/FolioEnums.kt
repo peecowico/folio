@@ -44,8 +44,8 @@ enum class ThemeMode(val label: String) {
 }
 
 enum class DarkSurfaceTone(val label: String) {
-  SOFT_NAVY("Soft navy"),
-  CHARCOAL_BLUE("Charcoal blue")
+  SOFT_NAVY("Deep slate"),
+  CHARCOAL_BLUE("Charcoal slate")
 }
 
 enum class ChartRange(val label: String) {
@@ -118,6 +118,19 @@ object FolioColorDefaults {
     0xFFE6D6BA, // Warm oat
     0xFFC8D6C3, // Matcha mist
     0xFFCFCAC4  // Warm stone
+  )
+
+  val folderPalette: List<Long> = listOf(
+    0xFFBCE2C4, // Pastel green
+    0xFFF7E294, // Pastel yellow
+    0xFFF4BCB5, // Pastel coral
+    0xFFC2D7F5, // Pastel sky blue
+    0xFFD4C9EE, // Pastel lavender
+    0xFFF9D5BE, // Pastel peach
+    0xFFBFE3DE, // Seafoam mint
+    0xFFF6CCD7, // Soft rose
+    0xFFE8DFCE, // Warm sand
+    0xFFC7CEF5  // Periwinkle
   )
 
   val iconKeys: List<String> = listOf(

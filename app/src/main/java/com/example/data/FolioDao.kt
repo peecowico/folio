@@ -35,6 +35,9 @@ interface FolioDao {
   @Query("SELECT * FROM period_logs ORDER BY epochDay DESC")
   fun observePeriodLogs(): Flow<List<PeriodLogEntity>>
 
+  @Query("SELECT * FROM daily_reflections ORDER BY epochDay DESC")
+  fun observeDailyReflections(): Flow<List<DailyReflectionEntity>>
+
   // Snapshots for backup/restore and widget readers
   @Query("SELECT * FROM habit_sections ORDER BY sortOrder ASC, id ASC")
   suspend fun getSectionsSnapshot(): List<HabitSectionEntity>
@@ -60,6 +63,9 @@ interface FolioDao {
   @Query("SELECT * FROM period_logs ORDER BY epochDay DESC")
   suspend fun getPeriodLogsSnapshot(): List<PeriodLogEntity>
 
+  @Query("SELECT * FROM daily_reflections ORDER BY epochDay DESC")
+  suspend fun getDailyReflectionsSnapshot(): List<DailyReflectionEntity>
+
   @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM habit_sections")
   suspend fun getMaxSortOrder(): Int
 
@@ -78,6 +84,9 @@ interface FolioDao {
 
   @Query("UPDATE habit_sections SET sortOrder = :sortOrder WHERE id = :sectionId")
   suspend fun updateSectionOrder(sectionId: Long, sortOrder: Int)
+
+  @Query("UPDATE habit_sections SET folderColorArgb = :colorArgb WHERE id = :sectionId")
+  suspend fun updateSectionColor(sectionId: Long, colorArgb: Long)
 
   @Transaction
   suspend fun reorderSections(orderedIds: List<Long>) {
@@ -129,6 +138,13 @@ interface FolioDao {
   @Query("DELETE FROM period_logs WHERE epochDay = :epochDay")
   suspend fun deletePeriodLog(epochDay: Long)
 
+  // Daily reflections
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertDailyReflection(reflection: DailyReflectionEntity)
+
+  @Query("DELETE FROM daily_reflections WHERE epochDay = :epochDay")
+  suspend fun deleteDailyReflection(epochDay: Long)
+
   // Breaks
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertBreak(period: BreakPeriodEntity): Long
@@ -174,6 +190,9 @@ interface FolioDao {
   @Query("DELETE FROM period_logs")
   suspend fun clearPeriodLogs()
 
+  @Query("DELETE FROM daily_reflections")
+  suspend fun clearDailyReflections()
+
   @Query("DELETE FROM milestone_badges")
   suspend fun clearBadges()
 
@@ -210,6 +229,9 @@ interface FolioDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertPeriodLogsRaw(items: List<PeriodLogEntity>)
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertDailyReflectionsRaw(items: List<DailyReflectionEntity>)
+
   @Transaction
   suspend fun replaceAllData(
     sections: List<HabitSectionEntity>,
@@ -219,10 +241,12 @@ interface FolioDao {
     breakRefs: List<BreakSectionCrossRef>,
     badges: List<MilestoneBadgeEntity>,
     studySessions: List<StudySessionEntity>,
-    periodLogs: List<PeriodLogEntity>
+    periodLogs: List<PeriodLogEntity>,
+    dailyReflections: List<DailyReflectionEntity> = emptyList()
   ) {
     clearStudySessions()
     clearPeriodLogs()
+    clearDailyReflections()
     clearBadges()
     clearLogs()
     clearBreakCrossRefs()
@@ -237,5 +261,6 @@ interface FolioDao {
     if (badges.isNotEmpty()) insertBadgesRaw(badges)
     if (studySessions.isNotEmpty()) insertStudySessionsRaw(studySessions)
     if (periodLogs.isNotEmpty()) insertPeriodLogsRaw(periodLogs)
+    if (dailyReflections.isNotEmpty()) insertDailyReflectionsRaw(dailyReflections)
   }
 }

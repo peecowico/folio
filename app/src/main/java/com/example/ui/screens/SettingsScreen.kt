@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +63,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -73,9 +81,11 @@ import com.example.data.ThemeMode
 import com.example.domain.BreakWithTargets
 import com.example.health.HealthAvailability
 import com.example.health.HealthConnectManager
+import com.example.study.StudyUsageGuard
 import com.example.ui.FolioUiState
 import com.example.ui.components.ColorPickerDialog
 import com.example.ui.components.RetroDisplayHeading
+import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.folioExtras
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -90,11 +100,15 @@ fun SettingsScreen(
   onOpenPeriodTracker: () -> Unit,
   onHealthAutoSyncToggle: (Boolean) -> Unit,
   onSyncHealthNow: () -> Unit,
+  onRemindersToggle: (Boolean) -> Unit,
+  onPreview9pmNotification: () -> Unit,
+  onPreviewSundayRecap: () -> Unit,
   onAddBreak: () -> Unit,
   onEditBreak: (BreakWithTargets) -> Unit,
   onDeleteBreak: (Long) -> Unit,
   onExportBackup: () -> Unit,
   onImportBackup: () -> Unit,
+  onExportCsv: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val context = LocalContext.current
@@ -105,14 +119,31 @@ fun SettingsScreen(
   var hcGranted by remember { mutableStateOf(false) }
   val hcAvailability = remember { HealthConnectManager.availability(context) }
 
-  val canDrawOverlays = remember(uiState.healthSyncStatus, uiState.isLoaded) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
+  var canDrawOverlays by remember {
+    mutableStateOf(
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) Settings.canDrawOverlays(context) else true
+    )
   }
+  var hasUsageAccess by remember { mutableStateOf(StudyUsageGuard.hasUsageAccess(context)) }
   var notifGranted by remember {
     mutableStateOf(
       Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     )
+  }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val obs = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        canDrawOverlays = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          Settings.canDrawOverlays(context)
+        } else true
+        hasUsageAccess = StudyUsageGuard.hasUsageAccess(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(obs)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
   }
 
   val hcLauncher = rememberLauncherForActivityResult(
@@ -234,10 +265,10 @@ fun SettingsScreen(
 
       Spacer(modifier = Modifier.height(14.dp))
 
-      // Health Connect & Permissions (NO usage access, NO GPS)
+      // Health Connect & Permissions (NO GPS tracking)
       SettingsSectionCard("HEALTH CONNECT & PERMISSIONS") {
         Text(
-          text = "Read sleep & steps automatically into habits. No usage access • No GPS tracking.",
+          text = "Read sleep & steps into habits. Optional Usage Access powers strict Study Mode app guarding. No GPS tracking.",
           style = MaterialTheme.typography.bodySmall,
           color = extras.mutedInk
         )
@@ -387,7 +418,7 @@ fun SettingsScreen(
             Column {
               Text("Notifications", style = MaterialTheme.typography.titleSmall)
               Text(
-                text = if (notifGranted) "Allowed" else "Needed for live Study timer",
+                text = if (notifGranted) "Allowed" else "Needed for reminders & Study timer",
                 style = MaterialTheme.typography.labelSmall,
                 color = extras.mutedInk
               )
@@ -406,6 +437,102 @@ fun SettingsScreen(
               .testTag("notifications_permission_button")
           ) {
             Text(if (notifGranted) "On" else "Allow")
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Daily 9 p.m. & 11 p.m. bubble reminders + Sunday weekly recap toggle
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 10.dp)
+          ) {
+            Text("Daily reminders & Sunday recap", style = MaterialTheme.typography.titleSmall)
+            Text(
+              text = "9 p.m. & 11 p.m. bubble nudges if unfilled, plus Sunday recap",
+              style = MaterialTheme.typography.labelSmall,
+              color = extras.mutedInk
+            )
+          }
+          Switch(
+            checked = uiState.prefs.remindersEnabled,
+            onCheckedChange = onRemindersToggle,
+            modifier = Modifier.testTag("reminders_toggle")
+          )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          OutlinedButton(
+            onClick = {
+              if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              } else {
+                onPreview9pmNotification()
+              }
+            },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("preview_9pm_button")
+          ) {
+            Text("Preview 9 p.m.", style = MaterialTheme.typography.labelMedium)
+          }
+          OutlinedButton(
+            onClick = {
+              if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+              onPreviewSundayRecap()
+            },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .weight(1f)
+              .height(48.dp)
+              .testTag("preview_sunday_button")
+          ) {
+            Text("Preview Sunday", style = MaterialTheme.typography.labelMedium)
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Strict Study Mode app guard (Usage Access)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .padding(end = 10.dp)
+          ) {
+            Text("Strict Study Mode guard", style = MaterialTheme.typography.titleSmall)
+            Text(
+              text = if (hasUsageAccess) "On • pauses timer on non-allowed apps" else "Usage Access needed to pause on distractions",
+              style = MaterialTheme.typography.labelSmall,
+              color = extras.mutedInk
+            )
+          }
+          OutlinedButton(
+            onClick = { StudyUsageGuard.openUsageAccessSettings(context) },
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .height(48.dp)
+              .testTag("settings_usage_access_button")
+          ) {
+            Text(if (hasUsageAccess) "On" else "Allow")
           }
         }
       }
@@ -589,18 +716,61 @@ fun SettingsScreen(
             Text("Restore")
           }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+          onClick = onExportCsv,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("export_csv_button")
+        ) {
+          Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Export CSV spreadsheet")
+        }
       }
 
       Spacer(modifier = Modifier.height(14.dp))
 
       SettingsSectionCard("ABOUT FOLIO") {
         Text(
-          text = "Folio • Offline Habit Tracker v1.1",
-          style = MaterialTheme.typography.titleSmall
+          text = buildAnnotatedString {
+            withStyle(
+              SpanStyle(
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+            ) {
+              append("Folio ")
+            }
+            withStyle(
+              SpanStyle(
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                color = extras.mutedInk
+              )
+            ) {
+              append("by ")
+            }
+            withStyle(
+              SpanStyle(
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                color = extras.mutedInk
+              )
+            ) {
+              append("Pico")
+            }
+          }
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "Local storage only. No accounts, no friends/sharing, no usage access, no GPS tracking.",
+          text = "offline habit tracker, no service, no login, no internet required, local storage only.",
           style = MaterialTheme.typography.bodySmall,
           color = extras.mutedInk
         )
@@ -633,7 +803,7 @@ private fun SettingsSectionCard(
     color = extras.cardSurface,
     modifier = Modifier
       .fillMaxWidth()
-      .border(1.5.dp, extras.hairline, RoundedCornerShape(22.dp))
+      .border(1.dp, extras.hairline, RoundedCornerShape(22.dp))
   ) {
     Column(modifier = Modifier.padding(18.dp)) {
       Text(

@@ -5,14 +5,20 @@
     <!-- Health Connect calls are safely gated at runtime behind Build.VERSION_CODES.O (API 26) -->
     <uses-sdk tools:overrideLibrary="androidx.health.connect.client" />
 
-    <!-- Requested permissions only: Health Connect (sleep & steps), overlay, notifications -->
-    <!-- Explicitly NO usage access and NO GPS/location permissions -->
+    <!-- Requested permissions: Health Connect (sleep & steps), overlay, notifications, -->
+    <!-- optional Usage Access (strict Study Mode app guard), and DND policy access. -->
+    <!-- Explicitly NO GPS/location permissions -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <!-- Check whether Health Connect is installed -->
@@ -21,6 +27,11 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Automatically detect and allow all installed home launchers during Study Mode -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
         </intent>
     </queries>
 
@@ -76,6 +87,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="study_focus_timer_overlay" />
         </service>
+
+        <!-- Local 9 p.m. / 11 p.m. reminder & Sunday weekly recap receiver -->
+        <receiver
+            android:name=".notifications.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

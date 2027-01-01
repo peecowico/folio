@@ -5,49 +5,75 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.PastelBlueFolder
-import com.example.ui.theme.PastelGreenFolder
-import com.example.ui.theme.PastelLavenderFolder
-import com.example.ui.theme.PastelYellowFolder
-import com.example.ui.theme.folioExtras
+import kotlin.math.ceil
 
 enum class BubbleMood {
   INTRO,
   REMINDER,
   WARNING,
-  CELEBRATE
+  CELEBRATE,
+  PERIOD
 }
 
 /**
- * Redesigned Folio bubble mascot: a crisp, playful flat-editorial glossy bubble orb
- * (zero pink, zero retro wireframe outline, never human or personified).
- * Matches the bold cobalt/lavender/tangerine/mint studio colourway and performs a
- * small, calm wobble on missed-day reminders.
+ * Round, balanced 32x32 pixel-art bubble mascot matching Folio's launcher logo:
+ * crisp square pixels, soft pastel green shading (tinted for Period / Warning),
+ * curved soap-bubble highlight, tiny glossy eyes, rosy cheeks, and gentle smile.
  */
+private val BUBBLE_GRID_32 = listOf(
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "............SSSSSSSS............",
+  "..........SSMMMMMMMMSS..........",
+  "........SSLLLLLMMMMMMMSS........",
+  ".......SSLHHHLLLMMMMMMMSS.......",
+  "......SSHHHHLLLLLMMMMMMMSS......",
+  ".....SSHHHLLLLLLLLMMMMMMMSS.....",
+  ".....SLHHLLLLLLLLLMMMMMMMSD.....",
+  "....SSLHLLLLLLLLLLMMMMMMMSDD....",
+  "....SMLLLLLLLLLLLLMMMMMMMSSD....",
+  "....SMHLLLLLLLLLLMMMMMMMMSSD....",
+  "...SSMHLLLLLLLLLLMMMMMMMMSSDD...",
+  "...SSMMMLLEKLLLLMMMMEKMMSSSDD...",
+  "...SSMMMMMKKLLMMMMMMKKMMSSSDD...",
+  "...SSMMMMMKKMMMMMMMMKKMSSSSDD...",
+  "....SMMMMMMMMMKMMKMMMMMSSSSD....",
+  "....SMMMBBMMMMMKKMMMMMBBSSSD....",
+  "....SSMMMMMMMMMMMMMMMSSSSSDD....",
+  ".....SMMMMMMMMMMMMMMSSSSSSD.....",
+  ".....SSMMMMMMMMMMMSSSSSSSDD.....",
+  "......SSSMMMMMMSSSSSSSSSDD......",
+  ".......SSSSSSSSSSSSSSSSDD.......",
+  "........SSSSSSSSSSSSSSDD........",
+  "..........DDSSSSSSSSDD..........",
+  "............DDDDDDDD............",
+  "................................",
+  "................................",
+  "................................",
+  "................................"
+)
+
 @Composable
 fun BubbleMascot(
   mood: BubbleMood = BubbleMood.INTRO,
-  size: Dp = 58.dp,
+  size: Dp = 64.dp,
   wobble: Boolean = false,
   modifier: Modifier = Modifier
 ) {
-  val extras = MaterialTheme.folioExtras
   val wobbleOffset = remember { Animatable(0f) }
 
   LaunchedEffect(wobble) {
@@ -69,98 +95,89 @@ fun BubbleMascot(
     }
   }
 
-  val primaryColor = when (mood) {
-    BubbleMood.INTRO -> PastelBlueFolder
-    BubbleMood.REMINDER -> PastelLavenderFolder
-    BubbleMood.WARNING -> PastelYellowFolder
-    BubbleMood.CELEBRATE -> PastelGreenFolder
-  }
-  val deepColor = when (mood) {
-    BubbleMood.INTRO -> Color(0xFF2162CC)
-    BubbleMood.REMINDER -> Color(0xFF8C77CC)
-    BubbleMood.WARNING -> Color(0xFFE07A0E)
-    BubbleMood.CELEBRATE -> Color(0xFF1F9B66)
-  }
-  val highlightDot = when (mood) {
-    BubbleMood.INTRO -> Color(0xFFFFCF1F)
-    BubbleMood.REMINDER -> Color(0xFF3E8AF7)
-    BubbleMood.WARNING -> Color(0xFFFFCF1F)
-    BubbleMood.CELEBRATE -> Color(0xFFFFCF1F)
+  val palette = when (mood) {
+    BubbleMood.INTRO, BubbleMood.REMINDER, BubbleMood.CELEBRATE -> BubblePalette(
+      h = Color(0xFFF4FDF8),
+      l = Color(0xFFD8F4E5),
+      m = Color(0xFFB6E5CB),
+      s = Color(0xFF96D2B2),
+      d = Color(0xFF7ABE9A),
+      k = Color(0xFF2A3C32),
+      e = Color(0xFFF8FEFB),
+      b = Color(0xFFF4C8CC)
+    )
+    BubbleMood.WARNING -> BubblePalette(
+      h = Color(0xFFFFFCF0),
+      l = Color(0xFFFEEDCA),
+      m = Color(0xFFF9DFAA),
+      s = Color(0xFFF0CB82),
+      d = Color(0xFFDFAF5A),
+      k = Color(0xFF3A3022),
+      e = Color(0xFFFFFEF8),
+      b = Color(0xFFF2BC9D)
+    )
+    BubbleMood.PERIOD -> BubblePalette(
+      h = Color(0xFFFFF6F8),
+      l = Color(0xFFFDE3E8),
+      m = Color(0xFFF9CBD5),
+      s = Color(0xFFF2B2C1),
+      d = Color(0xFFE393A7),
+      k = Color(0xFF4A2B33),
+      e = Color(0xFFFFFBFB),
+      b = Color(0xFFF5A9B8)
+    )
   }
 
   Canvas(
     modifier = modifier
       .size(size)
-      .semantics { contentDescription = "Folio bubble mascot" }
+      .semantics { contentDescription = "Folio pixel bubble mascot" }
       .graphicsLayer {
         translationX = wobbleOffset.value * density
-        rotationZ = wobbleOffset.value * 0.7f
+        rotationZ = wobbleOffset.value * 0.65f
       }
   ) {
-    val w = this.size.width
-    val h = this.size.height
-    val mainR = minOf(w, h) * 0.38f
-    val cx = w * 0.45f
-    val cy = h * 0.56f
+    val cols = BUBBLE_GRID_32[0].length
+    val rows = BUBBLE_GRID_32.size
+    val px = minOf(this.size.width / cols, this.size.height / rows)
+    val startX = (this.size.width - px * cols) / 2f
+    val startY = (this.size.height - px * rows) / 2f
+    // Slight overlap removes anti-aliasing seams between square pixels
+    val cellSize = Size(ceil(px) + 0.35f, ceil(px) + 0.35f)
 
-    // Subtle grounded soft shadow
-    drawOval(
-      color = (if (extras.isDark) Color.Black else Color(0xFF171717)).copy(alpha = if (extras.isDark) 0.3f else 0.10f),
-      topLeft = Offset(cx - mainR * 0.72f, cy + mainR * 0.88f),
-      size = Size(mainR * 1.44f, mainR * 0.24f)
-    )
-
-    // Smooth glossy studio orb gradient
-    drawCircle(
-      brush = Brush.radialGradient(
-        colors = listOf(
-          primaryColor.copy(alpha = 0.88f),
-          primaryColor,
-          deepColor
-        ),
-        center = Offset(cx - mainR * 0.30f, cy - mainR * 0.32f),
-        radius = mainR * 1.45f
-      ),
-      radius = mainR,
-      center = Offset(cx, cy)
-    )
-
-    // Clean tilted pill specular sheen (flat modern vinyl toy feel)
-    rotate(degrees = -34f, pivot = Offset(cx - mainR * 0.35f, cy - mainR * 0.36f)) {
-      drawRoundRect(
-        color = Color.White.copy(alpha = 0.82f),
-        topLeft = Offset(cx - mainR * 0.55f, cy - mainR * 0.48f),
-        size = Size(mainR * 0.44f, mainR * 0.20f),
-        cornerRadius = CornerRadius(mainR * 0.12f, mainR * 0.12f)
-      )
+    for (r in 0 until rows) {
+      val rowStr = BUBBLE_GRID_32[r]
+      for (c in 0 until cols) {
+        val color = when (rowStr[c]) {
+          'H' -> palette.h
+          'L' -> palette.l
+          'M' -> palette.m
+          'S' -> palette.s
+          'D' -> palette.d
+          'K' -> palette.k
+          'E' -> palette.e
+          'B' -> palette.b
+          else -> null
+        }
+        if (color != null) {
+          drawRect(
+            color = color,
+            topLeft = Offset(startX + c * px, startY + r * px),
+            size = cellSize
+          )
+        }
+      }
     }
-
-    // Small crisp secondary sheen dot
-    drawCircle(
-      color = Color.White.copy(alpha = 0.72f),
-      radius = mainR * 0.085f,
-      center = Offset(cx - mainR * 0.02f, cy - mainR * 0.62f)
-    )
-
-    // Subtle bottom inner bounce tint
-    drawCircle(
-      color = Color.White.copy(alpha = 0.16f),
-      radius = mainR * 0.48f,
-      center = Offset(cx + mainR * 0.22f, cy + mainR * 0.38f)
-    )
-
-    // Twin playful floating micro-bubbles (matching the bold studio palette)
-    val b1R = mainR * 0.22f
-    val b1C = Offset(w * 0.82f, h * 0.24f)
-    drawCircle(color = highlightDot, radius = b1R, center = b1C)
-    drawCircle(
-      color = Color.White.copy(alpha = 0.78f),
-      radius = b1R * 0.32f,
-      center = Offset(b1C.x - b1R * 0.28f, b1C.y - b1R * 0.28f)
-    )
-
-    val b2R = mainR * 0.12f
-    val b2C = Offset(w * 0.72f, h * 0.11f)
-    drawCircle(color = primaryColor.copy(alpha = 0.85f), radius = b2R, center = b2C)
   }
 }
+
+private data class BubblePalette(
+  val h: Color,
+  val l: Color,
+  val m: Color,
+  val s: Color,
+  val d: Color,
+  val k: Color,
+  val e: Color,
+  val b: Color
+)

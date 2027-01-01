@@ -20,7 +20,8 @@ data class FolioBackupPayload(
   val breakRefs: List<BackupBreakRef> = emptyList(),
   val badges: List<BackupBadge> = emptyList(),
   val studySessions: List<BackupStudySession> = emptyList(),
-  val periodLogs: List<BackupPeriodLog> = emptyList()
+  val periodLogs: List<BackupPeriodLog> = emptyList(),
+  val dailyReflections: List<BackupDailyReflection> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -43,7 +44,8 @@ data class BackupSection(
   val createdDateEpochDay: Long,
   val weeklyGoalType: String = WeeklyGoalType.DAYS.name,
   val weeklyGoalTarget: Double = 5.0,
-  val aboveGoalExtraHours: Double = 1.0
+  val aboveGoalExtraHours: Double = 1.0,
+  val folderColorArgb: Long = -1L
 )
 
 @JsonClass(generateAdapter = true)
@@ -108,6 +110,13 @@ data class BackupPeriodLog(
   val cramps: String = PeriodCramps.NONE.name,
   val mood: String = PeriodMood.CALM.name,
   val note: String = "",
+  val updatedAt: Long = 0L
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupDailyReflection(
+  val epochDay: Long,
+  val text: String = "",
   val updatedAt: Long = 0L
 )
 

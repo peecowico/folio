@@ -16,9 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     BreakSectionCrossRef::class,
     MilestoneBadgeEntity::class,
     StudySessionEntity::class,
-    PeriodLogEntity::class
+    PeriodLogEntity::class,
+    DailyReflectionEntity::class
   ],
-  version = 2,
+  version = 4,
   exportSchema = false
 )
 abstract class FolioDatabase : RoomDatabase() {
@@ -73,6 +74,28 @@ abstract class FolioDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `daily_reflections` (
+            `epochDay` INTEGER PRIMARY KEY NOT NULL,
+            `text` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          "ALTER TABLE habit_sections ADD COLUMN folderColorArgb INTEGER NOT NULL DEFAULT -1"
+        )
+      }
+    }
+
     fun getInstance(context: Context): FolioDatabase =
       INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
@@ -80,7 +103,7 @@ abstract class FolioDatabase : RoomDatabase() {
           FolioDatabase::class.java,
           "folio_habits.db"
         )
-          .addMigrations(MIGRATION_1_2)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
           .build()
           .also { INSTANCE = it }
       }

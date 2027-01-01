@@ -60,13 +60,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.BuiltInRole
 import com.example.data.FolioBackupPayload
+import com.example.data.FolioColorDefaults
 import com.example.data.FolioDate
 import com.example.data.HabitMarkerEntity
 import com.example.data.HabitType
 import com.example.domain.SectionAggregate
 import com.example.domain.StreakCalculator
+import com.example.domain.SundayRecapSummary
 import com.example.ui.BubbleAlert
 import com.example.ui.MilestoneCelebration
+import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.folioExtras
 import kotlin.random.Random
 
@@ -788,3 +791,124 @@ private data class ConfettiPiece(
 )
 
 fun BuiltInRole.isBuiltIn(): Boolean = this != BuiltInRole.CUSTOM
+
+@Composable
+fun SundayWeeklyRecapDialog(
+  recap: SundayRecapSummary,
+  onDismiss: () -> Unit
+) {
+  val extras = MaterialTheme.folioExtras
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(28.dp),
+      color = extras.cardSurface,
+      tonalElevation = 8.dp,
+      modifier = Modifier
+        .fillMaxWidth(0.94f)
+        .border(1.2.dp, extras.hairline, RoundedCornerShape(28.dp))
+        .testTag("sunday_recap_dialog")
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(22.dp)
+      ) {
+        BubbleMascot(mood = BubbleMood.CELEBRATE, size = 72.dp, wobble = true)
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+          text = "Sunday recap",
+          style = MaterialTheme.typography.headlineSmall,
+          textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+          text = "quick peek at your week from bubble",
+          style = MaterialTheme.typography.bodySmall,
+          color = extras.mutedInk,
+          textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          RecapPill("Green", recap.greenDays, Color(FolioColorDefaults.DONE_GREEN.toInt()), Modifier.weight(1f))
+          RecapPill("Yellow", recap.yellowDays, Color(FolioColorDefaults.LITTLE_AMBER.toInt()), Modifier.weight(1f))
+          RecapPill("Red", recap.redDays, Color(FolioColorDefaults.MISSED_CORAL.toInt()), Modifier.weight(1f))
+        }
+
+        recap.bestSectionName?.let { best ->
+          Spacer(modifier = Modifier.height(14.dp))
+          val bannerBg = if (extras.isDark) Color(0xFF1D3127) else Color(0xFFE7F6EC)
+          val bannerBorder = if (extras.isDark) Color(0xFF355C48) else Color(0xFFCBE8D5)
+          val bannerMuted = if (extras.isDark) Color(0xFF9AC5AC) else Color(0xFF3E634D)
+          val bannerInk = if (extras.isDark) Color(0xFFD5EFE0) else Color(0xFF1F3829)
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = bannerBg,
+            modifier = Modifier
+              .fillMaxWidth()
+              .border(1.dp, bannerBorder, RoundedCornerShape(16.dp))
+          ) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+              Text(
+                text = "best section this week",
+                style = MaterialTheme.typography.labelSmall,
+                color = bannerMuted
+              )
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = "$best (${recap.bestSectionGreenCount} green)",
+                style = MaterialTheme.typography.titleMedium,
+                color = bannerInk
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+        Button(
+          onClick = onDismiss,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("sunday_recap_done_button")
+        ) {
+          Text("Nice!")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun RecapPill(
+  label: String,
+  count: Int,
+  color: Color,
+  modifier: Modifier = Modifier
+) {
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = modifier
+      .clip(RoundedCornerShape(16.dp))
+      .background(color.copy(alpha = 0.22f))
+      .padding(vertical = 12.dp, horizontal = 6.dp)
+  ) {
+    Text(
+      text = count.toString(),
+      fontFamily = SpaceGroteskFontFamily,
+      fontSize = 24.sp,
+      color = MaterialTheme.colorScheme.onSurface
+    )
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = MaterialTheme.folioExtras.mutedInk
+    )
+  }
+}

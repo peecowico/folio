@@ -26,7 +26,9 @@ data class HabitSectionEntity(
   val createdDateEpochDay: Long = FolioDate.today(),
   val weeklyGoalType: String = WeeklyGoalType.DAYS.name,
   val weeklyGoalTarget: Double = 5.0,
-  val aboveGoalExtraHours: Double = 1.0
+  val aboveGoalExtraHours: Double = 1.0,
+  /** -1L means automatic pastel palette color based on position. */
+  val folderColorArgb: Long = -1L
 ) {
   val habitTypeEnum: HabitType
     get() = runCatching { HabitType.valueOf(habitType) }.getOrDefault(HabitType.YES_NO)
@@ -195,3 +197,11 @@ data class PeriodLogEntity(
   val moodEnum: PeriodMood
     get() = runCatching { PeriodMood.valueOf(mood) }.getOrDefault(PeriodMood.CALM)
 }
+
+@Entity(tableName = "daily_reflections")
+data class DailyReflectionEntity(
+  @PrimaryKey val epochDay: Long,
+  val text: String = "",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
